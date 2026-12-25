@@ -4,3 +4,4 @@ test/.data/
 mod/*/build/
 mod/*/.gradle/
 mod/*/run/
+__pycache__/

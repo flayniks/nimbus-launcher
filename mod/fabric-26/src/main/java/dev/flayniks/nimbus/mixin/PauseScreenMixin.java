@@ -1,5 +1,6 @@
 package dev.flayniks.nimbus.mixin;
 
+import com.llamalad7.mixinextras.sugar.Local;
 import dev.flayniks.nimbus.Compat;
 import dev.flayniks.nimbus.GuiCanvas;
 import dev.flayniks.nimbus.NimbusHud;
@@ -44,7 +45,7 @@ public abstract class PauseScreenMixin extends Screen {
 
 	/** Nimbus LAN's "wants to join" question, above the menu's blur. */
 	@Inject(method = "extractRenderState", at = @At("TAIL"), require = 0)
-	private void nimbus$lanQuestion(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
+	private void nimbus$lanQuestion(CallbackInfo ci, @Local(argsOnly = true) GuiGraphicsExtractor graphics) {
 		NimbusLan.draw(new GuiCanvas(graphics));
 	}
 }

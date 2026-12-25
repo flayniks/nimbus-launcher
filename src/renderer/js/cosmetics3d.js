@@ -2,6 +2,7 @@
 // animated the same way Nimbus Core animates them in game (see mod/.../cosmetics/Cosmetic.java).
 import * as THREE from '../vendor/three/three.module.min.js';
 import data from './cosmetics-data.js';
+import { parseRig, RigMotion, clipOf } from './rig.js';
 
 export const COSMETICS = data.items;
 export const byId = new Map(COSMETICS.map((c) => [c.id, c]));
@@ -410,13 +411,120 @@ function texture(name) {
   return TEXTURES.get(name);
 }
 
-/** Waits for the pictures an item's shapes wear. */
-export function texturesOf(item) {
+/** Waits for what an item is drawn with: the pictures its shapes wear, its skeleton. */
+export function readyOf(item) {
   const names = new Set();
   const walk = (p) => { for (const g of p.g || []) if (g.tex) names.add(g.tex); (p.c || []).forEach(walk); };
   (item?.parts || []).forEach(walk);
-  return Promise.all([...names].map((n) => texture(n).ready));
+  return Promise.all([...[...names].map((n) => texture(n).ready), ...(item?.m?.rigs || []).map(loadRig)]);
 }
+
+// ------------------------------------------------------------------ characters with skeletons (rig.js)
+
+const RIGS = new Map(); // name -> promise
+const LOADED = new Map(); // name -> rig, once it's there
+
+function loadRig(name) {
+  if (!RIGS.has(name)) {
+    RIGS.set(name, import(`./rigs/${name}.js`).then(async ({ default: b64 }) => {
+      const packed = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const rig = parseRig(await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+      LOADED.set(name, rig);
+      return rig;
+    }));
+  }
+  return RIGS.get(name);
+}
+
+/** One form of a player model: its meshes, moved by its skeleton. */
+class RigModel {
+  constructor(rig, form, at) {
+    this.rig = rig;
+    this.form = form;
+    this.motion = new RigMotion(rig);
+    this.root = new THREE.Group();
+    this.pos = new THREE.BufferAttribute(this.motion.outPos, 3).setUsage(THREE.DynamicDrawUsage);
+    this.nor = new THREE.BufferAttribute(this.motion.outNor, 3).setUsage(THREE.DynamicDrawUsage);
+    const col = new THREE.BufferAttribute(Float32Array.from(rig.rgb, (c) => lin(c / 255)), 3);
+    for (const g of rig.groups) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', this.pos);
+      geo.setAttribute('normal', this.nor);
+      geo.setAttribute('color', col);
+      geo.setIndex(new THREE.BufferAttribute(rig.tri.slice(g.start * 3, (g.start + g.count) * 3), 1));
+      const see = (g.flags & SEE) !== 0;
+      const look = { vertexColors: true, transparent: see, opacity: see ? g.alpha / 255 : 1, depthWrite: !see };
+      const mesh = new THREE.Mesh(geo, g.flags & GLOW ? new THREE.MeshBasicMaterial(look) : new THREE.MeshLambertMaterial(look));
+      mesh.frustumCulled = false;
+      mesh.userData.w = g.w;
+      if (see) mesh.renderOrder = 2;
+      this.root.add(mesh);
+    }
+    at.add(this.root);
+    this.bones = new Map(); // effect -> the bone it sits on
+  }
+
+  update(moves, dt, state, tr) {
+    const show = tr ? tr.show : state.form;
+    this.root.visible = this.form < 0 || show === this.form;
+    if (!this.root.visible) return;
+    // on the spot, each walks and runs at the pace its own legs are made for
+    const own = moves.pace && clipOf(this.rig, moves.pace).speed;
+    this.motion.step(own ? { ...moves, move: own * 1.15 } : moves, dt);
+    this.motion.deform();
+    this.pos.needsUpdate = true;
+    this.nor.needsUpdate = true;
+    for (const mesh of this.root.children) mesh.visible = shows(mesh.userData.w, state, tr);
+    this.root.position.set(tr ? tr.dx : 0, 0, tr ? tr.dz : 0);
+    this.root.scale.setScalar(tr ? tr.scale : 1);
+  }
+
+  /** Where an effect that sits on the body has gone with it. */
+  carry(fx, out) {
+    if (!this.bones.has(fx)) this.bones.set(fx, RigMotion.boneAt(this.rig, fx.at));
+    const o = this.bones.get(fx) * 12;
+    const s = this.motion.skin;
+    return out.set(s[o], s[o + 1], s[o + 2], s[o + 3], s[o + 4], s[o + 5], s[o + 6], s[o + 7], s[o + 8], s[o + 9], s[o + 10], s[o + 11], 0, 0, 0, 1);
+  }
+
+  dispose() {
+    for (const mesh of this.root.children) {
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
+  }
+
+  /** The box round everything that shows, as it stands now, seen from an angle. */
+  bounds(yaw) {
+    const box = new THREE.Box3();
+    const v = new THREE.Vector3();
+    const up = new THREE.Vector3(0, 1, 0);
+    const p = this.motion.outPos;
+    for (const mesh of this.root.children) {
+      if (!mesh.visible) continue;
+      for (const i of mesh.geometry.index.array) box.expandByPoint(v.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]).applyAxisAngle(up, -yaw));
+    }
+    return box;
+  }
+}
+
+/** What a model can be seen doing in the preview: name -> what the player would be doing, at time t. */
+export const MOVES = {
+  Stand: () => ({}),
+  Walk: () => ({ move: 4.3, pace: 'walk' }),
+  Run: () => ({ move: 5.6, pace: 'run' }),
+  // up and down every 1.3 seconds, with a rest between
+  Jump: (t) => {
+    const u = (t % 1.3) - 0.45;
+    return u < 0 || u > 0.62 ? {} : { air: true, vy: 8 - u * 26, y: Math.max(0, (8 * u - 13 * u * u) * 16) };
+  },
+  Attack: (t) => ({ attack: (t % 0.9) < 0.3 ? (t % 0.9) / 0.3 + 0.01 : 0 }),
+  Sneak: (t) => ({ crouch: true, move: t % 5 > 2.5 ? 1.3 : 0 }),
+  Swim: () => ({ swim: true, move: 3, y: 6 }),
+  Glide: () => ({ glide: true, move: 10, y: 10 }),
+  Sit: () => ({ sit: true }),
+  Sleep: () => ({ sleep: true }),
+};
 
 /** A part's shapes as meshes: one per picture, and solid / see-through / glowing ones. */
 function shapeMeshes(p) {
@@ -489,6 +597,13 @@ function buildItem(item) {
   for (const p of item.parts) walk(p, root);
   root.userData.nodes = nodes;
   root.userData.item = item;
+  root.userData.rigs = [];
+  const { rigs } = item.m || {};
+  if (rigs) {
+    const build = () => { root.userData.rigs = rigs.map((name, i) => new RigModel(LOADED.get(name), rigs.length > 1 ? i : -1, root)); };
+    if (rigs.every((name) => LOADED.has(name))) build();
+    else readyOf(item).then(build).catch((err) => console.error(`${item.id}: ${err.message}`));
+  }
   return root;
 }
 
@@ -568,7 +683,8 @@ class Particles {
         local.addScaledVector(dir, 0.5);
       }
       const pos = local.applyMatrix4(world);
-      const v = vel.transformDirection(world).multiplyScalar(vel.length());
+      const speed = vel.length();
+      const v = vel.transformDirection(world).multiplyScalar(speed);
       this.list.push({ pos, v, g: fx.g || 0, life: fx.life * (0.6 + 0.4 * rand()), age: 0, c: fx.c[Math.floor(rand() * fx.c.length)], kind, sz: fx.sz || 1, spin: rand() * 6, solid: fx.solid });
     }
   }
@@ -691,15 +807,17 @@ export class CosmeticViewer {
     this.stage = new THREE.Group();
     this.scene.add(this.stage);
     this.particles = new Particles(this.scene);
+    this.carried = new THREE.Matrix4();
+    if (player) this.stage.add(shadow());
     this.slots = {};
     this.items = {};
     this.yaw = 0.5;
     this.pitch = 0.12;
     this.autoSpin = spin;
     this.showPlayer = player;
-    // a player model's form, face and power, and whether it walks on the spot
+    // a player model's form, face and power, and what it's doing (one of MOVES)
     this.modelState = { form: 0, face: 0, power: false };
-    this.walking = false;
+    this.move = 'Stand';
     this.t0 = performance.now();
     this.last = this.t0;
     this.seed = 1;
@@ -759,7 +877,10 @@ export class CosmeticViewer {
   /** Puts a cosmetic on (id) or takes the slot off (null). */
   equip(slot, id, force = false) {
     if (!force && this.items[slot] === id) return;
-    if (this.slots[slot]) this.slots[slot].parent?.remove(this.slots[slot]);
+    if (this.slots[slot]) {
+      this.slots[slot].parent?.remove(this.slots[slot]);
+      for (const r of this.slots[slot].userData.rigs) r.dispose();
+    }
     this.slots[slot] = null;
     this.items[slot] = id || null;
     const item = id && byId.get(id);
@@ -785,6 +906,17 @@ export class CosmeticViewer {
     this.modelState = next;
   }
 
+  /** Moves a model on by dt seconds: its parts, or its skeletons. */
+  updateModel(obj, t, dt) {
+    const doing = MOVES[this.move](t);
+    const yaw = this.move === 'Sleep' ? 0 : Math.sin(t * 0.6) * 20;
+    const pitch = this.move === 'Sleep' ? 0 : Math.sin(t * 0.43) * 7;
+    updateItem(obj, t, { yaw, pitch, walk: t * 7, speed: doing.move && !doing.glide ? 0.6 : 0, crouch: !!doing.crouch, attack: doing.attack || 0 }, this.modelState);
+    const tr = transition(this.modelState, t);
+    for (const r of obj.userData.rigs) r.update({ move: 0, vy: 0, attack: 0, yaw, pitch, ...doing }, dt, this.modelState, tr);
+    if (this.showPlayer) obj.position.y = doing.y || 0;
+  }
+
   /** Shows one cosmetic on its own, centred (for thumbnails and close-ups). */
   showAlone(id) {
     for (const s of Object.keys(this.slots)) this.equip(s, null);
@@ -793,9 +925,20 @@ export class CosmeticViewer {
     if (!item) return;
     this.equip(item.slot, id);
     const obj = this.slots[item.slot];
-    if (item.slot === 'model') updateItem(obj, 0.8, { yaw: 0, pitch: 0, walk: 0, speed: 0, crouch: false, attack: 0 }, this.modelState);
+    if (item.slot === 'model') this.updateModel(obj, 0.8, 0.4);
     else updateItem(obj, 0.8);
     obj.updateMatrixWorld(true);
+    const rig = obj.userData.rigs[0];
+    if (rig) {
+      // long animals from more to the side; as big as fits the way they're seen
+      const flat = rig.bounds(0).getSize(new THREE.Vector3());
+      this.yaw = flat.z > flat.x * 1.4 ? 0.95 : 0.4;
+      const seen = rig.bounds(this.yaw);
+      const size = seen.getSize(new THREE.Vector3());
+      obj.position.sub(seen.getCenter(new THREE.Vector3()).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw));
+      this.fitSize = Math.max(size.x, size.y * 1.05 + size.z * 0.2, 6) * 0.94;
+      return;
+    }
     const box = new THREE.Box3().setFromObject(obj);
     const size = box.getSize(new THREE.Vector3());
     const centre = box.getCenter(new THREE.Vector3());
@@ -815,8 +958,6 @@ export class CosmeticViewer {
     const t = (now - this.t0) / 1000;
     if (this.autoSpin) this.yaw += dt * 0.35;
     const model = this.model;
-    // what a model's role parts follow: looking around, and walking on the spot when asked
-    const pose = { yaw: Math.sin(t * 0.6) * 20, pitch: Math.sin(t * 0.43) * 7, walk: t * 7, speed: this.walking ? 0.6 : 0, crouch: false, attack: 0 };
     if (this.showPlayer) {
       // tall models: the camera steps back to fit them
       const tall = model ? Math.max(32, (model.m.h || [32])[Math.min(this.modelState.form, (model.m.h || [32]).length - 1)] || 32) : 32;
@@ -842,14 +983,18 @@ export class CosmeticViewer {
     }
     for (const [slot, obj] of Object.entries(this.slots)) {
       if (!obj) continue;
-      if (slot === 'model') updateItem(obj, t, pose, this.modelState);
+      if (slot === 'model') this.updateModel(obj, t, dt);
       else updateItem(obj, t);
     }
     this.scene.updateMatrixWorld(true);
     for (const [slot, obj] of Object.entries(this.slots)) {
       if (!obj) continue;
       const tr = slot === 'model' ? transition(this.modelState, t) : null;
-      for (const f of obj.userData.fx) if (slot !== 'model' || shows(f.w, this.modelState, tr)) this.particles.emit(f, obj.matrixWorld, dt, this.rand);
+      const rig = obj.userData.rigs.find((r) => r.root.visible);
+      for (const f of obj.userData.fx) {
+        if (slot === 'model' && !shows(f.w, this.modelState, tr)) continue;
+        this.particles.emit(f, f.b && rig ? rig.carry(f, this.carried).premultiply(obj.matrixWorld) : obj.matrixWorld, dt, this.rand);
+      }
     }
     this.particles.update(dt, t);
     this.renderer.render(this.scene, this.camera);
@@ -874,6 +1019,25 @@ export class CosmeticViewer {
     this.stop();
     this.renderer.dispose();
   }
+}
+
+/** The soft shadow at a player's feet. */
+function shadow() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const g = c.getContext('2d');
+  const fade = g.createRadialGradient(64, 64, 8, 64, 64, 64);
+  fade.addColorStop(0, 'rgba(0,0,0,.42)');
+  fade.addColorStop(0.6, 'rgba(0,0,0,.18)');
+  fade.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = fade;
+  g.fillRect(0, 0, 128, 128);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(38, 38), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = -0.2;
+  mesh.renderOrder = -1;
+  return mesh;
 }
 
 /** A plain skin for when there's none to show: dark blue clothes, Nimbus violet shirt. */
@@ -914,10 +1078,10 @@ export function thumbnails(ids, size, onEach) {
     if (stopped) return;
     for (let k = 0; k < 4 && i < ids.length; k++, i++) {
       const item = byId.get(ids[i]);
-      if (item?.slot === 'model') await texturesOf(item);
+      if (item?.slot === 'model') await readyOf(item);
       if (stopped) return;
-      viewer.showAlone(ids[i]);
       viewer.yaw = item?.slot === 'wings' ? 0 : item?.slot === 'model' ? 0.35 : 0.6;
+      viewer.showAlone(ids[i]);
       viewer.frame(viewer.last + 16);
       onEach(ids[i], canvas.toDataURL('image/png'));
     }

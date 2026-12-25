@@ -7,9 +7,11 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.client.Minecraft;
@@ -51,6 +53,70 @@ public final class Compat {
 			if (legacyIsKeyDown == null) legacyIsKeyDown = InputConstants.class.getMethod("isKeyDown", Window.class, int.class);
 			return (Boolean) legacyIsKeyDown.invoke(null, Minecraft.getInstance().getWindow(), glfwKey);
 		} catch (Throwable t) {
+			return false;
+		}
+	}
+
+	private static Method isVisible;
+	private static Method setVisible;
+
+	static {
+		try {
+			isVisible = AbstractWidget.class.getMethod("isVisible");
+			setVisible = AbstractWidget.class.getMethod("setVisible", boolean.class);
+		} catch (NoSuchMethodException e) {
+			isVisible = null; // before 26.4 it is a field anyone may use
+		}
+	}
+
+	public static boolean shown(AbstractWidget w) {
+		try {
+			return isVisible == null ? w.visible : (Boolean) isVisible.invoke(w);
+		} catch (ReflectiveOperationException e) {
+			return true;
+		}
+	}
+
+	public static void show(AbstractWidget w, boolean on) {
+		try {
+			if (isVisible == null) w.visible = on;
+			else setVisible.invoke(w, on);
+		} catch (ReflectiveOperationException e) {
+			// stays as it was
+		}
+	}
+
+	/** Where the mouse is, in GUI units. */
+	public static int mouseX() {
+		Minecraft mc = Minecraft.getInstance();
+		return (int) mc.mouseHandler.getScaledXPos(mc.getWindow());
+	}
+
+	public static int mouseY() {
+		Minecraft mc = Minecraft.getInstance();
+		return (int) mc.mouseHandler.getScaledYPos(mc.getWindow());
+	}
+
+	private static java.lang.reflect.Field activeButton;
+
+	/** Is a mouse button held? */
+	public static boolean mouseDown(boolean left) {
+		var mouse = Minecraft.getInstance().mouseHandler;
+		if (activeButton == null) {
+			try {
+				return left ? mouse.isLeftPressed() : mouse.isRightPressed();
+			} catch (NoSuchMethodError e) {
+				// 26.4 only keeps which button it is
+			}
+		}
+		try {
+			if (activeButton == null) {
+				activeButton = mouse.getClass().getDeclaredField("activeButton");
+				activeButton.setAccessible(true);
+			}
+			var held = (net.minecraft.client.input.MouseButtonInfo) activeButton.get(mouse);
+			return held != null && held.button() == (left ? leftButton() : leftButton() == 0 ? 1 : 3);
+		} catch (ReflectiveOperationException e) {
 			return false;
 		}
 	}
@@ -187,8 +253,36 @@ public final class Compat {
 	public static Object makeTexture(byte[] png, String name) throws IOException {
 		NativeImage image = NativeImage.read(new ByteArrayInputStream(png));
 		Identifier id = Identifier.fromNamespaceAndPath("nimbus", name);
-		Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(() -> "Nimbus menu background", image));
+		if (!providers) {
+			try {
+				Until26_3.register(id, image);
+				return id;
+			} catch (LinkageError e) {
+				providers = true;
+			}
+		}
+		// 26.4 on: the texture manager is given something that hands out the finished texture
+		try {
+			String at = "net.minecraft.client.renderer.texture.";
+			Class<?> resources = Class.forName(at + "TextureResources");
+			Supplier<String> label = () -> "nimbus " + name;
+			Object texture = resources.getMethod("from2dImage", Supplier.class, NativeImage.class).invoke(null, label, image);
+			Object provider = Class.forName(at + "ExternalTextureProvider").getConstructor(resources).newInstance(texture);
+			var textures = Minecraft.getInstance().getTextureManager();
+			textures.getClass().getMethod("registerProvider", Identifier.class, Class.forName(at + "TextureProvider")).invoke(textures, id, provider);
+		} catch (ReflectiveOperationException e) {
+			throw new IOException("no way to make a texture", e);
+		}
 		return id;
+	}
+
+	private static boolean providers;
+
+	/** Apart from the rest, so that Java only looks for these classes where they still are. */
+	private static final class Until26_3 {
+		static void register(Identifier id, NativeImage image) {
+			Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(() -> "nimbus " + id, image));
+		}
 	}
 
 	public static void releaseTexture(Object id) {

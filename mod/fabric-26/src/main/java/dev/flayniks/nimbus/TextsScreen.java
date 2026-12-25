@@ -13,4 +13,9 @@ public final class TextsScreen extends TextsScreenBase {
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		paint(new GuiCanvas(graphics), mouseX, mouseY);
 	}
+
+	/** 26.4 on: screens find the mouse themselves */
+	public void extractRenderState(GuiGraphicsExtractor graphics) {
+		paint(new GuiCanvas(graphics), Compat.mouseX(), Compat.mouseY());
+	}
 }

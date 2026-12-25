@@ -588,8 +588,7 @@ public final class CrazyFx {
 
 	private static boolean mouse(boolean left) {
 		try {
-			var m = Minecraft.getInstance().mouseHandler;
-			return left ? m.isLeftPressed() : m.isRightPressed();
+			return Compat.mouseDown(left);
 		} catch (Throwable t) {
 			return false;
 		}
@@ -650,7 +649,7 @@ public final class CrazyFx {
 		AbstractWidget best = null;
 		for (GuiEventListener l : children) {
 			AbstractWidget found = null;
-			if (l instanceof AbstractWidget w && w.visible && mx >= w.getX() && my >= w.getY() && mx < w.getX() + w.getWidth() && my < w.getY() + w.getHeight()) {
+			if (l instanceof AbstractWidget w && Compat.shown(w) && mx >= w.getX() && my >= w.getY() && mx < w.getX() + w.getWidth() && my < w.getY() + w.getHeight()) {
 				if (w.getHeight() <= 40 && w.getWidth() <= 420) found = w;
 			}
 			if (found == null && depth < 3 && l instanceof ContainerEventHandler box) {

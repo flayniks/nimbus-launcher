@@ -80,6 +80,7 @@ final class CosmeticModel {
 		String[] forms = new String[0];
 		String[] faces = new String[0];
 		String power;
+		String[] rigs = new String[0]; // characters with skeletons (Rig), one per form; empty for models made of parts
 
 		boolean powers() {
 			return forms.length > 1 || faces.length > 1 || power != null;
@@ -128,6 +129,7 @@ final class CosmeticModel {
 		float sz;
 		int[] c;
 		boolean solid;
+		boolean body; // starts at a place on the body, wherever that has moved to
 		int wf = -1;
 		int we = -1;
 		int wp = -1;
@@ -175,6 +177,7 @@ final class CosmeticModel {
 			if (m.has("forms")) model.forms = strings(m.getAsJsonArray("forms"));
 			if (m.has("faces")) model.faces = strings(m.getAsJsonArray("faces"));
 			if (m.has("power")) model.power = m.get("power").getAsString();
+			if (m.has("rigs")) model.rigs = strings(m.getAsJsonArray("rigs"));
 			it.model = model;
 		}
 		JsonArray parts = o.getAsJsonArray("parts");
@@ -197,6 +200,7 @@ final class CosmeticModel {
 			x.c = new int[cs.size()];
 			for (int k = 0; k < cs.size(); k++) x.c[k] = (int) cs.get(k).getAsLong();
 			x.solid = f.has("solid");
+			x.body = f.has("b");
 			if (f.has("w")) {
 				int[] w = ints(f.getAsJsonArray("w"));
 				x.wf = w[0];

@@ -16,4 +16,10 @@ public abstract class HudMixin {
 	private void nimbus$hud(GuiGraphicsExtractor graphics, DeltaTracker delta, CallbackInfo ci) {
 		NimbusHud.render(new GuiCanvas(graphics));
 	}
+
+	/** 26.4 on */
+	@Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V", at = @At("TAIL"), require = 0)
+	private void nimbus$hudToo(GuiGraphicsExtractor graphics, CallbackInfo ci) {
+		NimbusHud.render(new GuiCanvas(graphics));
+	}
 }

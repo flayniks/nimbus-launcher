@@ -322,4 +322,4 @@ export const trick = (ax, every, dur, ph = 0) => ({ t: 'trick', ax, every, dur, 
 export const twitch = (ax, amp, every, dur = 0.25, ph = 0) => ({ t: 'twitch', ax, amp, every, dur, ph });
 
 /** A particle stream. */
-export const fx = (k, o = {}) => ({ k, at: o.at || [0, 0, 0], rate: o.rate ?? 4, v: o.v || [0, 6, 0], sp: o.sp ?? 3, life: o.life ?? 1.2, g: o.g ?? 0, sz: o.sz ?? 1, c: (o.c || [0xffffff]).map(rgb), ...(o.glow === false ? { solid: 1 } : {}), ...(o.when ? { w: [o.when.form ?? -1, o.when.face ?? -1, o.when.power ?? -1] } : {}) });
+export const fx = (k, o = {}) => ({ k, at: o.at || [0, 0, 0], rate: o.rate ?? 4, v: o.v || [0, 6, 0], sp: o.sp ?? 3, life: o.life ?? 1.2, g: o.g ?? 0, sz: o.sz ?? 1, c: (o.c || [0xffffff]).map(rgb), ...(o.glow === false ? { solid: 1 } : {}), ...(o.body ? { b: 1 } : {}), ...(o.when ? { w: [o.when.form ?? -1, o.when.face ?? -1, o.when.power ?? -1] } : {}) });

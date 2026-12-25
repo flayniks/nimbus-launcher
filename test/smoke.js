@@ -21,6 +21,8 @@ const shotsDir = flag('shots');
 const extraJvm = (flag('jvm') || '').split(' ').filter(Boolean);
 // --world=<folder> copies a world in and opens it straight away (Quick Play)
 const world = flag('world');
+// --join=host:port goes straight into a server
+const join = flag('join');
 
 (async () => {
   const root = path.join(__dirname, '.data');
@@ -66,7 +68,7 @@ const world = flag('world');
     gameDir: prep.gameDir, gameAssets: prep.gameAssets, clientId: 'smoke',
     extraJvm: [...boost.launchJvmFlags({ instance: prep.instance, javaMajor: prep.java.major, modCount: 0 }), ...extraJvm],
   });
-  const game = world ? [...built.game, '--quickPlaySingleplayer', path.basename(world)] : built.game;
+  const game = world ? [...built.game, '--quickPlaySingleplayer', path.basename(world)] : join ? [...built.game, '--quickPlayMultiplayer', join] : built.game;
   const child = spawn(prep.java.bin, [...built.jvm, built.mainClass, ...game], { cwd: prep.gameDir });
   const out = [];
   const parser = new LogParser();

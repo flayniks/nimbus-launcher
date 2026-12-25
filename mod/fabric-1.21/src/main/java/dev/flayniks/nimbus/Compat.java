@@ -34,6 +34,20 @@ public final class Compat {
 	private Compat() {
 	}
 
+	public static boolean shown(net.minecraft.client.gui.components.AbstractWidget w) {
+		return w.visible;
+	}
+
+	public static void show(net.minecraft.client.gui.components.AbstractWidget w, boolean on) {
+		w.visible = on;
+	}
+
+	/** Is a mouse button held? */
+	public static boolean mouseDown(boolean left) {
+		var mouse = Minecraft.getInstance().mouseHandler;
+		return left ? mouse.isLeftPressed() : mouse.isRightPressed();
+	}
+
 	/** Minecraft's own millisecond clock (the one its ping chart uses). */
 	public static long millis() {
 		return net.minecraft.Util.getMillis();

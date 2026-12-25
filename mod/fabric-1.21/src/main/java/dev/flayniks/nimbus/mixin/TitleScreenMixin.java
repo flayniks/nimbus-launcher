@@ -1,5 +1,6 @@
 package dev.flayniks.nimbus.mixin;
 
+import dev.flayniks.nimbus.Compat;
 import dev.flayniks.nimbus.GuiCanvas;
 import dev.flayniks.nimbus.MenuBackground;
 import dev.flayniks.nimbus.NimbusArt;
@@ -65,8 +66,8 @@ public abstract class TitleScreenMixin extends Screen {
 		NimbusArt.badge(canvas, now - nimbus$shown);
 		Button features = nimbus$features;
 		Button skins = nimbus$skins;
-		if (features != null && features.visible) NimbusArt.featuresIcon(canvas, features.getX(), features.getY(), now - nimbus$shown);
-		if (skins != null && skins.visible) NimbusArt.skinsIcon(canvas, skins.getX(), skins.getY());
+		if (features != null && Compat.shown(features)) NimbusArt.featuresIcon(canvas, features.getX(), features.getY(), now - nimbus$shown);
+		if (skins != null && Compat.shown(skins)) NimbusArt.skinsIcon(canvas, skins.getX(), skins.getY());
 	}
 
 	/** 1.20 – 1.20.4 draw the panorama here, before the logo and buttons: paint the menu background over it. */

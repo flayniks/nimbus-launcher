@@ -222,6 +222,12 @@ public final class Cosmetics {
 		int form;
 		int prevForm = -1;
 		float formChanged = -99f;
+		// a model with a skeleton: one in motion per form, and the bone each effect sits on
+		Rig.Motion[] motions;
+		int[] fxBones;
+		float move;
+		float vy;
+		float level;
 		double petX;
 		double petY;
 		double petZ;
@@ -330,6 +336,8 @@ public final class Cosmetics {
 			live.modelId = item.id;
 			live.form = st.form;
 			live.prevForm = -1;
+			live.motions = new Rig.Motion[item.model.rigs.length];
+			live.fxBones = null;
 		} else if (st.form != live.form) {
 			live.prevForm = live.form;
 			live.formChanged = t;
@@ -338,6 +346,10 @@ public final class Cosmetics {
 		st.prev = live.prevForm;
 		st.changed = live.formChanged;
 		CosmeticModel.Trans tr = CosmeticModel.transition(st, t);
+		if (item.model.rigs.length > 0) {
+			drawRig(player, item, live, st, tr, dt, x, y, z, bodyYaw, headYaw, pitch, pt, camX, camY, camZ, light, mesh);
+			return;
+		}
 
 		CosmeticModel.Pose pose = new CosmeticModel.Pose();
 		pose.yaw = -(((headYaw - bodyYaw) % 360 + 540) % 360 - 180);
@@ -358,7 +370,84 @@ public final class Cosmetics {
 		if (crouch) m.translate(0, -0.12f, 0);
 		m.scale(PX);
 		for (CosmeticModel.Part p : item.parts) CosmeticModel.emit(p, m, t, light, mesh, pose, st, tr);
-		emitFx(item, MODEL, m, live, dt, camX, camY, camZ, st, tr);
+		emitFx(item, MODEL, m, live, dt, camX, camY, camZ, st, tr, null);
+	}
+
+	/** A model with a skeleton: its clips picked by what the player is doing. */
+	private static void drawRig(Player player, CosmeticModel.Item item, Live live, CosmeticModel.State st, CosmeticModel.Trans tr, float dt, double x, double y, double z,
+			float bodyYaw, float headYaw, float pitch, float pt, double camX, double camY, double camZ, int light, CosmeticMesh mesh) {
+		int form = Math.min(tr != null ? tr.show : st.form, live.motions.length - 1);
+		if (live.motions[form] == null) {
+			Rig rig = Rig.get(item.model.rigs[form]);
+			if (rig == null) return;
+			live.motions[form] = new Rig.Motion(rig);
+			live.fxBones = null;
+		}
+		Rig.Motion motion = live.motions[form];
+
+		// how fast they go, from where they were a tick ago (evened out: other players move in steps)
+		double dx = (player.getX() - player.xo) * 20;
+		double dz = (player.getZ() - player.zo) * 20;
+		float ease = 1f - (float) Math.exp(-dt * 14);
+		live.move += ((float) Math.sqrt(dx * dx + dz * dz) - live.move) * ease;
+		live.vy += ((float) (player.getY() - player.yo) * 20 - live.vy) * (1f - (float) Math.exp(-dt * 30));
+		float yaw = bodyYaw * D2R;
+		String pose = player.getPose().name();
+		Rig.State s = new Rig.State();
+		s.move = live.move;
+		s.back = -Math.sin(yaw) * dx + Math.cos(yaw) * dz < -0.35 * live.move;
+		s.vy = live.vy;
+		s.sleep = pose.equals("SLEEPING");
+		s.glide = pose.equals("FALL_FLYING") || pose.equals("SPIN_ATTACK");
+		s.swim = pose.equals("SWIMMING");
+		s.sit = player.isPassenger();
+		s.crouch = player.isCrouching();
+		boolean climbing = player.onClimbable();
+		if (climbing) s.move = Math.max(s.move, Math.abs(s.vy));
+		s.air = !player.onGround() && !climbing && !player.isInWater();
+		// flying in creative, not falling: they stand on the air
+		live.level = s.air && Math.abs(player.getY() - player.yo) < 0.02 ? live.level + dt : 0;
+		if (live.level > 0.25f) {
+			s.air = false;
+			s.move *= 0.3f;
+		}
+		s.attack = Compat.attackAnim(player, pt);
+		s.hurt = player.hurtTime > 0;
+		if (!s.sleep) {
+			s.yaw = -(((headYaw - bodyYaw) % 360 + 540) % 360 - 180);
+			// swimming and gliding, the whole body points where they look
+			s.pitch = s.swim || s.glide ? 0 : pitch;
+		}
+		motion.step(s, dt);
+		motion.deform();
+
+		Matrix4f m = new Matrix4f().translate((float) (x - camX), (float) (y - camY), (float) (z - camZ));
+		float turn = -yaw;
+		if (s.sleep) {
+			// lying along the bed, head on the pillow
+			float[] lying = motion.rig.lying();
+			net.minecraft.core.Direction bed = player.getBedOrientation();
+			if (bed != null) turn = (float) Math.atan2(bed.getStepX(), bed.getStepZ()) + (lying[1] < 0 ? (float) Math.PI : 0);
+			m.rotateY(turn).scale(PX).translate(0, 0, -lying[0] - 8 * lying[1]);
+		} else {
+			m.rotateY(turn);
+			if (s.swim || s.glide) m.translate(0, 0.5f, 0).rotateX(pitch * D2R).translate(0, -0.5f, 0);
+			// seats are made for a player's long legs
+			if (s.sit) m.translate(0, 0.55f, 0);
+			m.scale(PX);
+		}
+		Matrix4f at = m;
+		if (tr != null) at = new Matrix4f(m).translate(tr.dx, 0, tr.dz).scale(tr.scale);
+		motion.emit(at, st, tr, light, mesh);
+
+		if (live.fxBones == null) {
+			live.fxBones = new int[item.fx.length];
+			for (int i = 0; i < item.fx.length; i++) {
+				CosmeticModel.Fx fx = item.fx[i];
+				live.fxBones[i] = fx.body ? motion.rig.boneAt(fx.at[0], fx.at[1], fx.at[2]) : -1;
+			}
+		}
+		emitFx(item, MODEL, m, live, dt, camX, camY, camZ, st, tr, motion);
 	}
 
 	/** The model a player wears (drawn instead of them), if any. */
@@ -412,10 +501,10 @@ public final class Cosmetics {
 	}
 
 	private static void emitFx(CosmeticModel.Item item, int slot, Matrix4f m, Live live, float dt, double camX, double camY, double camZ) {
-		emitFx(item, slot, m, live, dt, camX, camY, camZ, null, null);
+		emitFx(item, slot, m, live, dt, camX, camY, camZ, null, null, null);
 	}
 
-	private static void emitFx(CosmeticModel.Item item, int slot, Matrix4f m, Live live, float dt, double camX, double camY, double camZ, CosmeticModel.State st, CosmeticModel.Trans tr) {
+	private static void emitFx(CosmeticModel.Item item, int slot, Matrix4f whole, Live live, float dt, double camX, double camY, double camZ, CosmeticModel.State st, CosmeticModel.Trans tr, Rig.Motion motion) {
 		if (dt <= 0f) return;
 		Vector3f p = new Vector3f();
 		Vector3f v = new Vector3f();
@@ -424,6 +513,8 @@ public final class Cosmetics {
 			if (!CosmeticModel.shows(fx.wf, fx.we, fx.wp, st, tr)) continue;
 			int a = slot * 16 + i;
 			live.acc[a] += dt * fx.rate;
+			if (live.acc[a] < 1f) continue;
+			Matrix4f m = fx.body && motion != null ? new Matrix4f(whole).mul(motion.bone(live.fxBones[i])) : whole;
 			while (live.acc[a] >= 1f && live.particles.size() < 220) {
 				live.acc[a] -= 1f;
 				float dx = RND.nextFloat() * 2 - 1;

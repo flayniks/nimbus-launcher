@@ -110,6 +110,8 @@ public abstract class PowersScreenBase extends Screen {
 
 	/** The picture a face of the model wears, if its face is a picture. */
 	private static String facePicture(CosmeticModel.Item it, int face) {
+		// models with a skeleton come with a picture of each face
+		if (it.model.rigs.length > 0) return "face_" + it.id.substring(6) + "_" + face;
 		for (CosmeticModel.Part p : it.parts) {
 			String t = facePicture(p, face, false);
 			if (t != null) return t;

@@ -1,5 +1,7 @@
 package dev.flayniks.nimbus.mixin;
 
+import com.llamalad7.mixinextras.sugar.Local;
+import dev.flayniks.nimbus.Compat;
 import dev.flayniks.nimbus.GuiCanvas;
 import dev.flayniks.nimbus.NimbusArt;
 import dev.flayniks.nimbus.NimbusHud;
@@ -57,14 +59,14 @@ public abstract class TitleScreenMixin extends Screen {
 	}
 
 	@Inject(method = "extractRenderState", at = @At("TAIL"), require = 0)
-	private void nimbus$badge(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
+	private void nimbus$badge(CallbackInfo ci, @Local(argsOnly = true) GuiGraphicsExtractor graphics) {
 		long now = System.nanoTime() / 1_000_000L;
 		if (nimbus$shown < 0) nimbus$shown = now;
 		GuiCanvas canvas = new GuiCanvas(graphics);
 		NimbusArt.badge(canvas, now - nimbus$shown);
 		Button features = nimbus$features;
 		Button skins = nimbus$skins;
-		if (features != null && features.visible) NimbusArt.featuresIcon(canvas, features.getX(), features.getY(), now - nimbus$shown);
-		if (skins != null && skins.visible) NimbusArt.skinsIcon(canvas, skins.getX(), skins.getY());
+		if (features != null && Compat.shown(features)) NimbusArt.featuresIcon(canvas, features.getX(), features.getY(), now - nimbus$shown);
+		if (skins != null && Compat.shown(skins)) NimbusArt.skinsIcon(canvas, skins.getX(), skins.getY());
 	}
 }

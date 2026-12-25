@@ -28,12 +28,12 @@ final class Ui {
 	}
 
 	static boolean hovered(Button b, int mx, int my) {
-		return b.visible && (inside(mx, my, b.getX(), b.getY(), b.getX() + b.getWidth(), b.getY() + b.getHeight()) || b.isFocused());
+		return Compat.shown(b) && (inside(mx, my, b.getX(), b.getY(), b.getX() + b.getWidth(), b.getY() + b.getHeight()) || b.isFocused());
 	}
 
 	/** A vanilla button painted the Nimbus way. */
 	static void button(Canvas c, Button b, String label, boolean primary, boolean selected, int mx, int my) {
-		if (!b.visible) return;
+		if (!Compat.shown(b)) return;
 		int x1 = b.getX();
 		int y1 = b.getY();
 		int x2 = x1 + b.getWidth();

@@ -3,7 +3,7 @@
 // are unlocked with Nimbus coins, earned with daily tasks and achievements in game.
 import { h, icon, clear, fail, ok, modal } from '../ui.js';
 import { api, store } from '../store.js';
-import { COSMETICS, SLOTS, RARITY, CosmeticViewer, thumbnails, byId, powersOf } from '../cosmetics3d.js';
+import { COSMETICS, SLOTS, RARITY, CosmeticViewer, thumbnails, byId, powersOf, MOVES } from '../cosmetics3d.js';
 
 const ORDER = ['mythic', 'legendary', 'epic', 'rare', 'common'];
 const EARN = 'earn';
@@ -12,6 +12,7 @@ let lastSlot = 'model';
 
 /** The picture of a model's face (for the face buttons), when its faces are pictures. */
 function facePicture(item, face) {
+  if (item.m.rigs) return `img/models/face_${item.id.slice(6)}_${face}.png`;
   const find = (p, inFace) => {
     if (p.w && p.w[1] >= 0 && p.w[1] !== face) return null;
     const here = inFace || (p.w && p.w[1] === face);
@@ -255,8 +256,9 @@ export function render(page) {
     const row = h('div.cz-power-row');
     if (m.forms?.length > 1) for (const [i, name] of m.forms.entries()) row.append(h(`button.cz-chip${st.form === i ? '.on' : ''}`, { onclick: () => set({ form: i }) }, name));
     if (m.power) row.append(h(`button.cz-chip${st.power ? '.on' : ''}`, { onclick: () => set({ power: !st.power }) }, icon('sparkles'), `${m.power}: ${st.power ? 'on' : 'off'}`));
-    row.append(h(`button.cz-chip${viewer.walking ? '.on' : ''}`, { onclick: () => { viewer.walking = !viewer.walking; drawPowers(); } }, icon('play'), viewer.walking ? 'Walking' : 'Walk'));
-    powersBox.append(row);
+    if (row.childElementCount) powersBox.append(row);
+    // and how it moves
+    powersBox.append(h('div.cz-moves', ...Object.keys(MOVES).map((name) => h(`button.cz-chip${viewer.move === name ? '.on' : ''}`, { onclick: () => { viewer.move = name; drawPowers(); } }, name))));
   }
 
   function redraw() {
@@ -328,9 +330,9 @@ export function render(page) {
   }
 
   // ------------------------------------------------------------ load
-  // the open tab's pictures first
-  const order = [...COSMETICS].sort((a, b) => (b.slot === slot) - (a.slot === slot));
-  const stopThumbs = thumbnails(order.map((c) => c.id).filter((id) => !thumbs.has(id)), 160, (id, url) => {
+  // the open tab's pictures first, in the order its cards are in
+  const order = [...COSMETICS].sort((a, b) => (b.slot === slot) - (a.slot === slot) || ORDER.indexOf(a.rarity) - ORDER.indexOf(b.rarity) || a.name.localeCompare(b.name));
+  const stopThumbs = thumbnails(order.map((c) => c.id).filter((id) => !thumbs.has(id)), 256, (id, url) => {
     thumbs.set(id, url);
     for (const img of page.querySelectorAll(`img[data-id="${id}"]`)) {
       img.classList.remove('broken');

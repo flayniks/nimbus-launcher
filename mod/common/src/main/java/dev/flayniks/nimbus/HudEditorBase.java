@@ -69,7 +69,7 @@ public abstract class HudEditorBase extends Screen {
 
 	private Button tool(Runnable action) {
 		Button b = Button.builder(Component.literal(""), btn -> action.run()).bounds(0, 0, 14, 14).build();
-		b.visible = false;
+		Compat.show(b, false);
 		addWidget(b);
 		return b;
 	}
@@ -163,9 +163,9 @@ public abstract class HudEditorBase extends Screen {
 			shown = true;
 		}
 		if (!shown) {
-			minus.visible = false;
-			plus.visible = false;
-			hide.visible = false;
+			Compat.show(minus, false);
+			Compat.show(plus, false);
+			Compat.show(hide, false);
 		}
 
 		String hint = mods.isEmpty() ? "No HUD boxes are on. Switch some on in the HUD tab first."
@@ -177,7 +177,7 @@ public abstract class HudEditorBase extends Screen {
 	private static void place(Button b, int x, int y) {
 		b.setX(x);
 		b.setY(y);
-		b.visible = true;
+		Compat.show(b, true);
 	}
 
 	private void tool(Canvas c, Button b, String label, int mx, int my) {
@@ -236,7 +236,7 @@ public abstract class HudEditorBase extends Screen {
 		if (pressed) {
 			for (Button b : buttons) if (Ui.inside(mx, my, b.getX(), b.getY(), b.getX() + b.getWidth(), b.getY() + b.getHeight())) return;
 			for (Button b : new Button[] {minus, plus, hide}) {
-				if (b.visible && Ui.inside(mx, my, b.getX(), b.getY(), b.getX() + b.getWidth(), b.getY() + b.getHeight())) return;
+				if (Compat.shown(b) && Ui.inside(mx, my, b.getX(), b.getY(), b.getX() + b.getWidth(), b.getY() + b.getHeight())) return;
 			}
 			for (int i = mods.size() - 1; i >= 0; i--) {
 				int[] r = boxes.get(i);

@@ -36,6 +36,11 @@ public final class SkinsScreen extends SkinsScreenBase {
 		paint(new GuiCanvas(graphics), mouseX, mouseY);
 	}
 
+	/** 26.4 on: screens find the mouse themselves */
+	public void extractRenderState(GuiGraphicsExtractor graphics) {
+		paint(new GuiCanvas(graphics), Compat.mouseX(), Compat.mouseY());
+	}
+
 	@Override
 	protected void show(Screen screen) {
 		setScreen(screen);

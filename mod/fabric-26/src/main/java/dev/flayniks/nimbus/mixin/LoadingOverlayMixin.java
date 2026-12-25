@@ -1,5 +1,6 @@
 package dev.flayniks.nimbus.mixin;
 
+import com.llamalad7.mixinextras.sugar.Local;
 import dev.flayniks.nimbus.GuiCanvas;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import dev.flayniks.nimbus.NimbusArt;
@@ -47,8 +48,14 @@ public abstract class LoadingOverlayMixin {
 	}
 
 	/** extractRenderState()'s float locals are partialTick, fade-out, fade-in, then the logo's opacity: zero that last one. */
-	@ModifyVariable(method = "extractRenderState", at = @At("STORE"), ordinal = 3, require = 0)
+	@ModifyVariable(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V", at = @At("STORE"), ordinal = 3, require = 0)
 	private float nimbus$hideLogo(float logoAlpha) {
+		return nimbus$safeMode || !NimbusArt.LOADING ? logoAlpha : 0f;
+	}
+
+	/** 26.4 on: no partialTick, so one earlier. */
+	@ModifyVariable(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V", at = @At("STORE"), ordinal = 2, require = 0)
+	private float nimbus$hideLogoToo(float logoAlpha) {
 		return nimbus$safeMode || !NimbusArt.LOADING ? logoAlpha : 0f;
 	}
 
@@ -58,7 +65,7 @@ public abstract class LoadingOverlayMixin {
 	}
 
 	@Inject(method = "extractRenderState", at = @At("TAIL"), require = 0)
-	private void nimbus$draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
+	private void nimbus$draw(CallbackInfo ci, @Local(argsOnly = true) GuiGraphicsExtractor graphics) {
 		// Settings → Animations → "Nimbus loading screen" off: leave Mojang\'s screen alone
 		if (!NimbusArt.LOADING) return;
 		// vanilla's own clock: on 26.x it is not System.nanoTime(), and the fade times are on it

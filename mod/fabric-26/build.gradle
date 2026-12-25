@@ -17,7 +17,7 @@ dependencies {
 }
 
 processResources {
-	def props = [version: project.version, minecraft: '>=26.1', java: '>=25', compat: 'JAVA_25']
+	def props = [version: project.version, minecraft: '>=26.1', java: '>=25', compat: 'JAVA_25', extra: '"PortraitMixin", ']
 	inputs.properties props
 	filesMatching(['fabric.mod.json', 'nimbus.mixins.json']) {
 		expand props

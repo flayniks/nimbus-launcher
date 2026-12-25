@@ -1471,7 +1471,16 @@ test('player models: 50 in the shop, 50,000 coins each (Verity more), with power
   for (const m of models) {
     assert.equal(m.price, m.id === 'model_verity' ? 100000 : 50000, m.id);
     assert.ok(m.m && m.m.h.length >= 1 && m.m.h.every((h) => h > 8 && h < 60), `${m.id} has a height`);
-    assert.ok(m.parts.length > 0, `${m.id} has parts`);
+    if (m.id === 'model_verity') assert.ok(m.parts.length > 0, `${m.id} has parts`);
+    else {
+      // a character with a skeleton for each form, in the mod and in the launcher
+      assert.equal(m.m.rigs.length, (m.m.forms || ['']).length, `${m.id} has a rig per form`);
+      for (const r of m.m.rigs) {
+        assert.ok(fs.existsSync(path.join(root, 'mod/common/src/main/resources/assets/nimbus/rigs', `${r}.rig`)), `${r} in the mod`);
+        assert.ok(fs.existsSync(path.join(root, 'src/renderer/js/rigs', `${r}.js`)), `${r} in the launcher`);
+      }
+      for (const [i] of (m.m.faces || []).entries()) assert.ok(fs.existsSync(path.join(root, 'src/renderer/img/models', `face_${m.id.slice(6)}_${i}.png`)), `${m.id} face ${i}`);
+    }
     // anything that waits on a form, face or power refers to one the model has
     const check = (p) => {
       if (p.w) {
@@ -1488,6 +1497,82 @@ test('player models: 50 in the shop, 50,000 coins each (Verity more), with power
   assert.ok(powered.length >= 25, `${powered.length} models with powers`);
   const prices = (await import('../website/lib/cosmetic-prices.mjs')).default;
   for (const m of models) assert.equal(prices[m.id], m.price, `${m.id} on the service`);
+});
+
+test('player models: every character has a sound skeleton and moves in everything a player does', async () => {
+  const fs = require('fs');
+  const path = require('path');
+  const zlib = require('zlib');
+  const { parseRig, RigMotion } = await import('../src/renderer/js/rig.js');
+  const dir = path.join(__dirname, '..', 'mod/common/src/main/resources/assets/nimbus/rigs');
+  const data = JSON.parse(fs.readFileSync(path.join(dir, '../cosmetics.json'), 'utf8'));
+  const files = fs.readdirSync(dir);
+  assert.equal(files.length, 52);
+  const doing = {
+    idle: {}, walk: { move: 4.3 }, back: { move: 3, back: true }, run: { move: 5.6 }, jump: { air: true, vy: 5 }, fall: { air: true, vy: -9 }, sneak: { crouch: true },
+    sneakwalk: { crouch: true, move: 1.3 }, swim: { swim: true, move: 3 }, glide: { glide: true, move: 20 }, sit: { sit: true }, sleep: { sleep: true }, attack: { attack: 0.3 }, hit: { hurt: true },
+  };
+  for (const f of files) {
+    const name = f.replace('.rig', '');
+    const raw = zlib.gunzipSync(fs.readFileSync(path.join(dir, f)));
+    const rig = parseRig(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length));
+    for (const c of ['idle', 'walk']) assert.ok(rig.clips.has(c), `${name} has ${c}`);
+    assert.ok(rig.nt > 200 && rig.nt < 9500, `${name}: ${rig.nt} triangles`);
+    assert.ok(rig.tri.every((i) => i < rig.nv) && rig.joint.every((j) => j < rig.nb), `${name} points at what it has`);
+    // a parent always comes first, and all triangles are in a group
+    assert.ok(rig.parent.every((p, b) => p < b), `${name} bones in order`);
+    assert.equal(rig.groups.reduce((n, g) => n + g.count, 0), rig.nt, `${name} groups`);
+    const item = data.items.find((i) => i.m?.rigs?.includes(name));
+    for (const g of rig.groups) {
+      if (g.w[1] >= 0) assert.ok(g.w[1] < item.m.faces.length, `${name} face ${g.w[1]}`);
+      if (g.w[2] >= 0) assert.ok(item.m.power, `${name} power`);
+    }
+    for (const [what, s] of Object.entries(doing)) {
+      const m = new RigMotion(rig);
+      for (let i = 0; i < 12; i++) m.step({ move: 0, vy: 0, attack: 0, yaw: 30, pitch: -20, ...s }, 1 / 20);
+      m.deform();
+      let low = 1e9; let high = -1e9; let wide = 0;
+      for (let i = 0; i < m.outPos.length; i += 3) {
+        low = Math.min(low, m.outPos[i + 1]); high = Math.max(high, m.outPos[i + 1]);
+        wide = Math.max(wide, Math.abs(m.outPos[i]), Math.abs(m.outPos[i + 2]));
+      }
+      // in one piece, near where the player is (a NaN fails these too)
+      assert.ok(low > -16 && low < 24 && high < 62 && high - low > 6 && wide < 48, `${name} ${what}: y ${low.toFixed(1)} to ${high.toFixed(1)}, ${wide.toFixed(1)} wide`);
+    }
+  }
+});
+
+test('player models: a step keeps its rhythm, a swing plays once, and the head turns to where you look', async () => {
+  const fs = require('fs');
+  const path = require('path');
+  const zlib = require('zlib');
+  const { parseRig, RigMotion, clipOf } = await import('../src/renderer/js/rig.js');
+  const raw = zlib.gunzipSync(fs.readFileSync(path.join(__dirname, '..', 'mod/common/src/main/resources/assets/nimbus/rigs/knight.rig')));
+  const rig = parseRig(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length));
+  const still = { move: 0, vy: 0, attack: 0 };
+  const m = new RigMotion(rig);
+  m.step(still, 0.05);
+  assert.equal(m.clip.name, 'idle');
+  // walking then sprinting: the step carries on from where it was
+  for (let i = 0; i < 10; i++) m.step({ ...still, move: 0.8 }, 0.05);
+  const walk = clipOf(rig, 'walk'); const run = clipOf(rig, 'run');
+  assert.equal(m.clip, walk);
+  const phase = m.time / walk.dur;
+  m.step({ ...still, move: 7 }, 0.001);
+  assert.equal(m.clip, run);
+  assert.ok(Math.abs(m.time / run.dur - phase) < 0.02);
+  // one swing at a time, though the game reports it over several frames
+  m.step(still, 0.05);
+  m.step({ ...still, attack: 0.1 }, 0.05);
+  assert.equal(m.over.clip.name, 'attack');
+  const t = m.over.t;
+  m.step({ ...still, attack: 0.4 }, 0.05);
+  assert.ok(m.over.t > t);
+  for (let i = 0; i < 60; i++) m.step(still, 0.05);
+  assert.equal(m.over, null);
+  // the head turns towards the player's left with a positive yaw
+  const nose = (yaw) => { const n = new RigMotion(rig); n.step({ ...still, yaw }, 0.01); return n.skin[rig.head * 12 + 2]; };
+  assert.ok(nose(60) > nose(0) + 0.5 && nose(-60) < nose(0) - 0.5);
 });
 
 test('the 2.0 look: old defaults move along once, choices people made stay', async () => {

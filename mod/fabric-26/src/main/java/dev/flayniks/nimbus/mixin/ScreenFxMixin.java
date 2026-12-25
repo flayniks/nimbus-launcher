@@ -1,5 +1,7 @@
 package dev.flayniks.nimbus.mixin;
 
+import com.llamalad7.mixinextras.sugar.Local;
+import dev.flayniks.nimbus.Compat;
 import dev.flayniks.nimbus.CrazyFx;
 import dev.flayniks.nimbus.GameStatus;
 import dev.flayniks.nimbus.NimbusLan;
@@ -15,14 +17,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(Screen.class)
 public abstract class ScreenFxMixin {
 	@Inject(method = "extractRenderStateWithTooltipAndSubtitles", at = @At("HEAD"), require = 0)
-	private void nimbus$fxBefore(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
+	private void nimbus$fxBefore(CallbackInfo ci, @Local(argsOnly = true) GuiGraphicsExtractor graphics) {
 		CrazyFx.beforeScreen(new GuiCanvas(graphics), (Screen) (Object) this);
 	}
 
 	@Inject(method = "extractRenderStateWithTooltipAndSubtitles", at = @At("TAIL"), require = 0)
-	private void nimbus$fx(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
+	private void nimbus$fx(CallbackInfo ci, @Local(argsOnly = true) GuiGraphicsExtractor graphics) {
 		NimbusLan.watch();
 		GameStatus.frame();
-		CrazyFx.afterScreen(new GuiCanvas(graphics), (Screen) (Object) this, mouseX, mouseY);
+		CrazyFx.afterScreen(new GuiCanvas(graphics), (Screen) (Object) this, Compat.mouseX(), Compat.mouseY());
 	}
 }

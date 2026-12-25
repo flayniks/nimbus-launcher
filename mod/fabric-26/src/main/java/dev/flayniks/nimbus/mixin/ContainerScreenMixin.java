@@ -1,5 +1,6 @@
 package dev.flayniks.nimbus.mixin;
 
+import com.llamalad7.mixinextras.sugar.Local;
 import dev.flayniks.nimbus.GuiCanvas;
 import dev.flayniks.nimbus.NimbusArt;
 import dev.flayniks.nimbus.NimbusConfig;
@@ -23,7 +24,7 @@ public abstract class ContainerScreenMixin {
 	@Unique private long nimbus$opened = -1L;
 
 	@Inject(method = "extractRenderStateWithTooltipAndSubtitles", at = @At("TAIL"), require = 0)
-	private void nimbus$watermark(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
+	private void nimbus$watermark(CallbackInfo ci, @Local(argsOnly = true) GuiGraphicsExtractor graphics) {
 		Object self = this;
 		if (!(self instanceof InventoryScreen) && !(self instanceof CreativeModeInventoryScreen)) return;
 		if (!NimbusConfig.on("inventory.watermark", true)) return;
