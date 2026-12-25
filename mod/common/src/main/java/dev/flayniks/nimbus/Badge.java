@@ -1,18 +1,15 @@
 package dev.flayniks.nimbus;
 
 import java.util.UUID;
-import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.network.chat.Style;
-import net.minecraft.network.chat.TextColor;
 
-/** The Nimbus badge: a little violet cloud before the name of every player on Nimbus. */
+/** The Nimbus badge: a little cloud before the name of every player on Nimbus. The game's side turns it into its own kind of text. */
 public final class Badge {
 	private Badge() {
 	}
 
-	private static final String CLOUD = "☁ ";
-	private static final int COLOUR = 0xA78BFA;
+	public static final String CLOUD = "\u2601 ";
+	/** The launcher's accent. */
+	public static final int COLOUR = Ui.A2;
 
 	private static java.lang.reflect.Method idMethod;
 
@@ -35,15 +32,8 @@ public final class Badge {
 		}
 	}
 
-	public static boolean enabled() {
-		return NimbusConfig.on("badge.nametag", true);
-	}
-
-	/** `name` with the badge in front, when the player is on Nimbus (and badges are on). */
-	public static Component decorate(UUID uuid, String plain, Component name) {
-		if (name == null || !enabled() || !Cosmetics.isNimbus(uuid, plain)) return name;
-		if (name.getString().startsWith(CLOUD)) return name;
-		MutableComponent out = Component.literal(CLOUD).withStyle(Style.EMPTY.withColor(TextColor.fromRgb(COLOUR)));
-		return out.append(name);
+	/** Whether this player's name gets the badge: they're on Nimbus, and badges are on. */
+	public static boolean wears(UUID uuid, String plain) {
+		return NimbusConfig.on("badge.nametag", true) && Cosmetics.isNimbus(uuid, plain);
 	}
 }

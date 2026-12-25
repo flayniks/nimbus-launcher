@@ -1,22 +1,22 @@
 # Nimbus Core
 
-The mod that ships inside Nimbus Launcher. It replaces Minecraft's red Mojang loading screen with an animated Nimbus one, puts a small Nimbus badge on the title screen, and adds **Skins & Capes** and **Nimbus Features** menus to the title screen and the pause menu.
+The mod that ships inside Nimbus Launcher. It replaces Minecraft's red Mojang loading screen with an animated Nimbus one, puts a small Nimbus badge on the title screen, and adds the **Nimbus Menu** and **Skins & Capes** to the title screen and the pause menu.
 
 It runs on Fabric, Quilt, Forge and NeoForge. The launcher puts it into every instance with a mod loader on Minecraft 1.20–1.21.11 and 26.x before each launch. If it gets disabled or deleted, it comes back on the next launch.
 
-Everything it draws is built from filled rectangles (the pixel-art Nimbus logo, a block inside a tilted halo ring, plus a 5×7 pixel font, particles and a progress bar). That means it works before the game has loaded a single texture or font, and on every version in range without changes.
+The menus and the loading screen use the launcher's look: its landscape, a turning grass block, its accent colour (`-Dnimbus.scene`, `-Dnimbus.accent`) and the same square buttons and icons (`Ui`, `NimbusArt`). The pictures are drawn by `tools/art/gui.py` and `tools/art/wordmark.mjs`; everything else is filled rectangles and text.
 
 ## Skins & Capes menu
 
-The menu (`SkinsScreenBase`) changes the player's skin, arm model and cape through Mojang's skin service (`SkinApi`), using the access token the game was started with. Its search box looks up players by exact name (Mojang) and skins by keyword (the MineSkin gallery), with results arriving on a background thread. It reads and writes the launcher's wardrobe folder, which the launcher passes in as `-Dnimbus.wardrobe=<folder>`. Without it, it falls back to `nimbus-skins/` in the game folder.
+The menu (`SkinsPage`) changes the player's skin, arm model and cape through Mojang's skin service (`SkinApi`), using the access token the game was started with. Its search box looks up players by exact name (Mojang) and skins by keyword (the MineSkin gallery), with results arriving on a background thread. It reads and writes the launcher's wardrobe folder, which the launcher passes in as `-Dnimbus.wardrobe=<folder>`. Without it, it falls back to `nimbus-skins/` in the game folder.
 
-Like the loading screen, it is painted with rectangles and text only. Skins are decoded by a small PNG reader (`Png`) and drawn pixel by pixel (`SkinArt`), so the menu never touches Minecraft's texture code, which changes between versions. Vanilla buttons and the vanilla text box are still there for clicks, typing, keyboard focus and narration, but they are not painted.
+Skins are decoded by a small PNG reader (`Png`) and drawn pixel by pixel (`SkinArt`), so the menu never touches Minecraft's texture code, which changes between versions.
 
-## Nimbus Features
+## Nimbus Menu
 
-`FeaturesScreenBase` lists every option (`Features`) in four tabs: HUD, Performance, Utilities and Animations. The HUD boxes (`NimbusHud`) are drawn after the vanilla HUD (`HudMixin`) and placed with `HudEditorBase`, which stores each box's position as a fraction of the screen, so layouts survive a window resize. Zoom, fullbright and the background FPS limit (`Tweaks`) bend vanilla options past their normal range through an accessor (`OptionAccess`) and put the real values back when they're switched off. Everything is saved to the file given as `-Dnimbus.features=<file>` (the launcher shares one between all instances), or `config/nimbus-features.json` without it.
+`FeaturesPage` lists every option (`Features`) in the HUD, Performance, Utilities and Animations tabs; your texts, skins and powers are tabs of the same window. The HUD boxes (`NimbusHud`) are drawn after the vanilla HUD (`HudMixin`) and placed with `HudEditorPage`, which stores each box's position as a fraction of the screen, so layouts survive a window resize. Zoom, fullbright and the background FPS limit (`Tweaks`) bend vanilla options past their normal range through an accessor (`OptionAccess`) and put the real values back when they're switched off. Everything is saved to the file given as `-Dnimbus.features=<file>` (the launcher shares one between all instances), or `config/nimbus-features.json` without it.
 
-**Your texts** (`TextsScreenBase`, `CustomTexts`): up to 20 texts of your own, saved in the same file (`texts`, ids `text.1` to `text.20`). Each one is a `NimbusHud.Module`, so the HUD editor moves, sizes and hides them like the built-in boxes, and an edit shows at once (the module reads its text every frame). A vanilla `EditBox` sits underneath for typing, as in the skins menu; Enter is read straight from the keyboard, so it works the same before and after 1.21.9 changed key events, and the field takes focus back the frame after a button click. `&0`–`&f` colour parts of a text; *Rainbow* colours it letter by letter.
+**Your texts** (`TextsPage`, `CustomTexts`): up to 20 texts of your own, saved in the same file (`texts`, ids `text.1` to `text.20`). Each one is a `NimbusHud.Module`, so the HUD editor moves, sizes and hides them like the built-in boxes, and an edit shows at once (the module reads its text every frame). A vanilla `EditBox` sits underneath for typing, as in the skins menu; Enter is read straight from the keyboard, so it works the same before and after 1.21.9 changed key events, and the field takes focus back the frame after a button click. `&0`–`&f` colour parts of a text; *Rainbow* colours it letter by letter.
 
 Right Shift opens the menu and C zooms. On 26.3, which reads keys through SDL, the key codes are translated at runtime (F8 for replay clips and Enter for your texts too).
 
@@ -49,7 +49,7 @@ Vanilla only updates your latency in the tab list every 30 seconds, and many ser
 
 ## Nimbus badges
 
-`Badge` puts a violet ☁ before the names of players on Nimbus: above their heads (`BadgeMixin` on `Player.getDisplayName`, only for players drawn on this client) and in the Tab list (`TabBadgeMixin` on `PlayerTabOverlay.getNameForDisplay`). Who is on Nimbus comes from the answers the cosmetics lookup already gets (`Cosmetics.isNimbus`), so it costs no extra requests. `GameProfile.getId()` became `id()` when profiles turned into records in 1.21.9, so the uuid is read through `Badge.profileId`. *Nimbus badges* in *Utilities* turns it off (`badge.nametag`).
+`Badge` puts a ☁ in your accent colour before the names of players on Nimbus: above their heads (`BadgeMixin` on `Player.getDisplayName`, only for players drawn on this client) and in the Tab list (`TabBadgeMixin` on `PlayerTabOverlay.getNameForDisplay`). Who is on Nimbus comes from the answers the cosmetics lookup already gets (`Cosmetics.isNimbus`), so it costs no extra requests. `GameProfile.getId()` became `id()` when profiles turned into records in 1.21.9, so the uuid is read through `Badge.profileId`. *Nimbus badges* in *Utilities* turns it off (`badge.nametag`).
 
 ## Replay clips
 
@@ -61,7 +61,7 @@ The launcher records the game window itself (a hidden window with WebCodecs), so
 
 ## Menu background
 
-`MenuBackground` replaces the spinning panorama behind the title screen and the menus with the Nimbus glow or a picture (`PanoramaMixin`; 1.20–1.20.4 draw it from `TitleScreenMixin`). The picture comes from `-Dnimbus.menu.image=<png>` (the launcher's `menu-background.png`), or `config/nimbus-background.png`. It is decoded by `Png`, scaled and cropped to the window by `Picture` on a background thread, written back out as a PNG and handed to Minecraft's own image loader, so the only texture calls are the few in `Compat`. *Choose…* opens LWJGL's tinyfd file dialog, or SDL's on 26.3, which no longer ships tinyfd.
+`MenuBackground` replaces the spinning panorama behind the title screen and the menus with the Nimbus landscape or a picture (`PanoramaMixin`; 1.20–1.20.4 draw it from `TitleScreenMixin`). The picture comes from `-Dnimbus.menu.image=<png>` (the launcher's `menu-background.png`), or `config/nimbus-background.png`. It is decoded by `Png`, scaled and cropped to the window by `Picture` on a background thread, written back out as a PNG and handed to Minecraft's own image loader, so the only texture calls are the few in `Compat`. *Choose…* opens LWJGL's tinyfd file dialog, or SDL's on 26.3, which no longer ships tinyfd.
 
 ## Animation options
 
@@ -80,13 +80,16 @@ There is no Fabric API, no Forge event and no NeoForge class in the code: everyt
 
 After changing the 1.20–1.21 build, run `node mod/tools/names.mjs resources/mods/nimbus-core-1.20-1.21-<version>.jar <cache folder>` so new names are in the table. `tools/Check.java` compares a jar with a game jar and lists every name that doesn't exist there.
 
-## Layout
+## How it's put together
 
-| Folder | What |
+| Folder | What's in it |
 |---|---|
-| `common/` | The art (`NimbusArt`, `SkinArt`), the `Canvas` interface, the skins menu and Mojang API client, Nimbus Features (menu, HUD, editor, tweaks, config), and the mod metadata, shared by both builds |
-| `fabric-1.21/` | Built against 1.21.1 with Mojang names, remapped to Fabric intermediary. One jar covers 1.20–1.21.11 |
-| `fabric-26/` | 26.x ships unobfuscated and renamed its GUI classes (`GuiGraphicsExtractor`), so it gets its own build |
+| `common/` | Everything that isn't Minecraft: the menus, the HUD, cosmetics, player models, coins, the skin service. It never names a Minecraft class; it asks `Game` and draws on `Canvas`. Java 17 syntax, no newer library calls |
+| `modern/` | `GameImpl` (the `Game` for 1.20 and up), `PageHost` (a Minecraft screen that shows a Nimbus `Page`), the title and pause menu buttons, and the mixins every version from 1.20 shares |
+| `fabric-1.21/` | What differs on 1.20–1.21.11 (`Compat`, `PageScreen`, `GuiCanvas`, `CosmeticsDraw`, mixins) |
+| `fabric-26/` | The same for 26.x |
+
+A menu is a `Page` (`FeaturesPage`, `TextsPage`, `SkinsPage`, `PowersPage`, `HudEditorPage`) made of `Btn`s and `Field`s inside a `Win`. `PageHost` puts an unpainted vanilla button under each `Btn` and a vanilla text box behind each `Field`, so keyboard focus, narration, typing and copy and paste stay Minecraft's own.
 
 ## Building
 
@@ -104,5 +107,5 @@ The mod can't be removed, so it must never break a game:
 
 - Every hook is optional (`"required": false`, `defaultRequire: 0`). If a future Minecraft changes a method, that hook simply doesn't apply.
 - Hiding the Mojang logo means zeroing a local variable by its position. That position was checked by bytecode on every release from 1.20 to 26.3. If a later version ever shuffles it, a watchdog notices the loading screen isn't finishing and switches the trick off for the rest of the session.
-- The HUD, the Features menu and the tweaks catch their own errors: an option that doesn't exist in a version is simply skipped.
+- The HUD, the Nimbus menu and the tweaks catch their own errors: an option that doesn't exist in a version is simply skipped.
 - The skins menu only opens when you click its button. Its game calls were checked against every release from 1.20 to 26.3. The ones that moved between versions (drawing text, opening a screen) are looked up at runtime, with a fallback.

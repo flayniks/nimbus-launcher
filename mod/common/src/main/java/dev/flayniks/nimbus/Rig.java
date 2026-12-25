@@ -6,8 +6,6 @@ import java.nio.ByteOrder;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.zip.GZIPInputStream;
-import org.joml.Matrix4f;
-import org.joml.Vector3f;
 
 /**
  * Player models with real skeletons: reads the .rig files tools/cosmetics/rigs makes
@@ -62,7 +60,7 @@ final class Rig {
 		if (LOADED.containsKey(name)) return LOADED.get(name);
 		Rig r = null;
 		try (InputStream in = Rig.class.getResourceAsStream("/assets/nimbus/rigs/" + name + ".rig")) {
-			if (in != null) r = new Rig(ByteBuffer.wrap(new GZIPInputStream(in).readAllBytes()).order(ByteOrder.LITTLE_ENDIAN));
+			if (in != null) r = new Rig(ByteBuffer.wrap(Net.bytes(new GZIPInputStream(in))).order(ByteOrder.LITTLE_ENDIAN));
 		} catch (Exception ignored) {
 			// not drawn then
 		}
@@ -347,10 +345,8 @@ final class Rig {
 		}
 
 		/** Where a bone has moved the model, as a matrix (for effects that sit on it). */
-		Matrix4f bone(int b) {
-			int o = b * 12;
-			return new Matrix4f(skin[o], skin[o + 4], skin[o + 8], 0, skin[o + 1], skin[o + 5], skin[o + 9], 0,
-				skin[o + 2], skin[o + 6], skin[o + 10], 0, skin[o + 3], skin[o + 7], skin[o + 11], 1);
+		Mat4 bone(int b) {
+			return new Mat4(skin, b * 12);
 		}
 
 		/** The skin over the bones: positions and normals of every vertex, in pixels. */
@@ -384,8 +380,8 @@ final class Rig {
 		}
 
 		/** Adds the model, as it stands after deform(), to the mesh. */
-		void emit(Matrix4f at, CosmeticModel.State st, CosmeticModel.Trans tr, int light, CosmeticMesh mesh) {
-			Vector3f v = new Vector3f();
+		void emit(Mat4 at, CosmeticModel.State st, CosmeticModel.Trans tr, int light, CosmeticMesh mesh) {
+			V3 v = new V3();
 			float[] p = new float[rig.vertices * 3];
 			float[] n = new float[rig.vertices * 3];
 			for (int i = 0; i < p.length; i += 3) {

@@ -3,10 +3,9 @@ package dev.flayniks.nimbus;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -16,17 +15,6 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
-import net.minecraft.client.Minecraft;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.world.Difficulty;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.monster.Enemy;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.BlockHitResult;
 
 /**
  * Counts what you do in game for Nimbus coins: blocks mined and placed, mobs beaten, blocks
@@ -53,7 +41,7 @@ public final class Progress {
 	private static long lastTick;
 
 	// what the last tick saw, to count the difference
-	private static Player seenPlayer;
+	private static Object seenPlayer;
 	private static Object seenLevel;
 	private static long settleUntil;
 	private static double px;
@@ -67,9 +55,9 @@ public final class Progress {
 	private static long fishingSeen;
 	private static long fishChecked;
 	private static long usingSeen;
-	private static final Map<Entity, Long> HIT = new IdentityHashMap<>();
+	private static final Map<Object, Long> HIT = new IdentityHashMap<>();
 	/** Mobs already counted, so hitting one again while it falls over doesn't count twice. */
-	private static final Map<Entity, Boolean> COUNTED = new java.util.WeakHashMap<>();
+	private static final Map<Object, Boolean> COUNTED = new java.util.WeakHashMap<>();
 
 	// today's tasks, to say when one is done
 	private static long tasksChecked;
@@ -105,9 +93,11 @@ public final class Progress {
 		float dt = lastTick == 0 ? 0 : Math.min(1000, now - lastTick) / 1000f;
 		lastTick = now;
 
-		Minecraft mc = Minecraft.getInstance();
-		Player p = mc.player;
-		if (mc.level == null || p == null) {
+		Game g = Game.it();
+		Object world = g.world();
+		Object self = g.self();
+		Me p = world == null || self == null ? null : g.me();
+		if (p == null) {
 			seenPlayer = null;
 			HIT.clear();
 			if (dirty) save();
@@ -115,88 +105,82 @@ public final class Progress {
 		}
 		// a new world, a respawn or a new dimension: start the differences over, and let the
 		// server's first updates (health, food, experience) arrive before counting them
-		if (p != seenPlayer || mc.level != seenLevel) {
-			seenPlayer = p;
-			seenLevel = mc.level;
+		if (self != seenPlayer || world != seenLevel) {
+			seenPlayer = self;
+			seenLevel = world;
 			settleUntil = now + 3000;
-			px = p.getX();
-			py = p.getY();
-			pz = p.getZ();
+			px = p.x;
+			py = p.y;
+			pz = p.z;
 			food = -1;
 			xp = -1;
 			level = -1;
 			fishHeld = -1;
-			sleeping = p.isSleeping();
+			sleeping = p.sleeping;
 		}
 		boolean settled = now >= settleUntil;
-		boolean spectator = p.isSpectator();
 
-		if (!mc.isPaused()) {
+		if (!p.paused) {
 			add("play", dt);
-			if (mc.level.players().size() > 1) add("together", dt);
-			String dim = String.valueOf(mc.level.dimension());
-			if (dim.contains("the_nether")) add("nether", dt);
-			else if (dim.contains("the_end")) add("end", dt);
+			if (p.players > 1) add("together", dt);
+			if (p.dimension.contains("the_nether")) add("nether", dt);
+			else if (p.dimension.contains("the_end")) add("end", dt);
 		}
 
 		// moving: on foot, sprinting, swimming, flying with an elytra, riding
-		double dx = p.getX() - px;
-		double dy = p.getY() - py;
-		double dz = p.getZ() - pz;
-		px = p.getX();
-		py = p.getY();
-		pz = p.getZ();
+		double dx = p.x - px;
+		double dy = p.y - py;
+		double dz = p.z - pz;
+		px = p.x;
+		py = p.y;
+		pz = p.z;
 		double flat = Math.sqrt(dx * dx + dz * dz);
 		double full = Math.sqrt(dx * dx + dy * dy + dz * dz);
 		// per tick, more than anyone can go that way is a teleport (or a server correcting you)
-		if (settled && !spectator && full > 0.001 && !p.getAbilities().flying) {
-			if (p.isPassenger()) {
+		if (settled && !p.spectator && full > 0.001 && !p.flying) {
+			if (p.riding) {
 				if (full < 4) add("ride", flat);
-			} else if (p.isFallFlying()) {
+			} else if (p.gliding) {
 				if (full < 5) add("fly", full);
-			} else if (p.isSwimming() || p.isInWater()) {
+			} else if (p.water) {
 				if (full < 1.5) add("swim", full);
 			} else if (flat < 1.5) {
 				add("walk", flat);
-				if (p.isSprinting()) add("sprint", flat);
+				if (p.sprinting) add("sprint", flat);
 			}
 		}
 
 		// eating: food going up just after you were using an item (not saturation, not peaceful's
 		// regrowth); experience and levels: what the server tells us went up
-		if (p.isUsingItem()) usingSeen = now;
-		int f = p.getFoodData().getFoodLevel();
-		if (settled && food >= 0 && f > food && now - usingSeen < 1500 && mc.level.getDifficulty() != Difficulty.PEACEFUL) add("eat", 1);
-		food = f;
-		int x = p.totalExperience;
-		if (settled && xp >= 0 && x > xp) add("xp", x - xp);
-		xp = x;
-		int l = p.experienceLevel;
-		if (settled && level >= 0 && l > level) add("levels", l - level);
-		level = l;
-		boolean s = p.isSleeping();
-		if (s && !sleeping) add("sleep", 1);
-		sleeping = s;
+		if (p.usingItem) usingSeen = now;
+		if (settled && food >= 0 && p.food > food && now - usingSeen < 1500 && !p.peaceful) add("eat", 1);
+		food = p.food;
+		if (settled && xp >= 0 && p.xp > xp) add("xp", p.xp - xp);
+		xp = p.xp;
+		if (settled && level >= 0 && p.level > level) add("levels", p.level - level);
+		level = p.level;
+		if (p.sleeping && !sleeping) add("sleep", 1);
+		sleeping = p.sleeping;
 
 		// fish: fish turning up in your bag while (or just after) a line is out
-		if (p.fishing != null) fishingSeen = now;
+		if (p.fishing) fishingSeen = now;
 		if (now - fishChecked > 500 || fishHeld < 0) {
 			fishChecked = now;
-			int n = fishCount(p);
+			int n = g.fish();
 			if (settled && fishHeld >= 0 && n > fishHeld && now - fishingSeen < 4000) add("fish", n - fishHeld);
 			fishHeld = n;
 		}
 
 		// mobs you hit that died soon after
-		for (Iterator<Map.Entry<Entity, Long>> it = HIT.entrySet().iterator(); it.hasNext();) {
-			Map.Entry<Entity, Long> e = it.next();
-			Entity target = e.getKey();
-			if (target instanceof LivingEntity living && living.isDeadOrDying()) {
+		for (Iterator<Map.Entry<Object, Long>> it = HIT.entrySet().iterator(); it.hasNext();) {
+			Map.Entry<Object, Long> e = it.next();
+			Object target = e.getKey();
+			if (g.dead(target)) {
 				add("kills", 1);
-				if (target instanceof Enemy) add("hostile", 1);
+				if (g.hostile(target)) add("hostile", 1);
 				COUNTED.put(target, Boolean.TRUE);
 				it.remove();
-			} else if (now - e.getValue() > 4000 || target.isRemoved()) {
+			} else if (now - e.getValue() > 4000 || g.gone(target)) {
 				it.remove();
 			}
 		}
@@ -205,86 +189,48 @@ public final class Progress {
 		if (dirty && now - savedAt > 15_000) save();
 	}
 
-	private static int fishCount(Player p) {
-		int n = 0;
-		var inv = p.getInventory();
-		for (int i = 0; i < inv.getContainerSize(); i++) {
-			ItemStack st = inv.getItem(i);
-			if (st.isEmpty()) continue;
-			String id = String.valueOf(BuiltInRegistries.ITEM.getKey(st.getItem()));
-			if (id.endsWith(":cod") || id.endsWith(":salmon") || id.endsWith(":tropical_fish") || id.endsWith(":pufferfish")) n += st.getCount();
-		}
-		return n;
-	}
-
-	private static boolean counts(Player p) {
-		return p != null && !p.isSpectator() && !p.getAbilities().instabuild;
+	/** Creative and spectator don't count. */
+	private static boolean counts() {
+		Me p = Game.it().self() == null ? null : Game.it().me();
+		return p != null && !p.spectator && !p.creative;
 	}
 
 	// ------------------------------------------------------------------ from the mixins
 
-	/** You broke a block (MultiPlayerGameMode.destroyBlock). */
-	public static void broke(BlockState state) {
-		if (FILE == null || state == null) return;
+	/** You broke a block; its name, like "minecraft:oak_log". */
+	public static void broke(String id) {
+		if (FILE == null || id == null) return;
 		try {
-			if (!counts(Minecraft.getInstance().player) || state.isAir()) return;
+			if (!counts() || id.endsWith(":air")) return;
 			add("mine", 1);
-			String id = String.valueOf(BuiltInRegistries.BLOCK.getKey(state.getBlock()));
 			if (id.endsWith("_ore") || id.endsWith(":ancient_debris")) add("ores", 1);
 			if (id.endsWith("diamond_ore")) add("diamonds", 1);
-			if (id.endsWith("_log") || id.endsWith("_stem") || id.endsWith("_wood") || id.endsWith("_hyphae")) add("logs", 1);
+			if (id.endsWith("_log") || id.endsWith(":log") || id.endsWith(":log2") || id.endsWith("_stem") || id.endsWith("_wood") || id.endsWith("_hyphae")) add("logs", 1);
 		} catch (Throwable ignored) {
 			// not counted
 		}
 	}
 
-	private static BlockPos placeAt;
-	private static BlockPos placeNext;
-	private static BlockState placeBefore;
-	private static BlockState nextBefore;
-
-	/** Right-clicking a block, before the game does anything (MultiPlayerGameMode.useItemOn). */
-	public static void useStart(BlockHitResult hit) {
-		placeAt = null;
-		if (FILE == null || hit == null) return;
+	/** You placed a block. */
+	public static void placed() {
+		if (FILE == null) return;
 		try {
-			Minecraft mc = Minecraft.getInstance();
-			if (mc.level == null || !counts(mc.player)) return;
-			placeAt = hit.getBlockPos();
-			placeNext = placeAt.relative(hit.getDirection());
-			placeBefore = mc.level.getBlockState(placeAt);
-			nextBefore = mc.level.getBlockState(placeNext);
-		} catch (Throwable ignored) {
-			placeAt = null;
-		}
-	}
-
-	/** ...and after: a block appeared where there was room for one. Doors opening and the like don't count. */
-	public static void useEnd() {
-		if (placeAt == null) return;
-		try {
-			Minecraft mc = Minecraft.getInstance();
-			if (mc.level == null) return;
-			if (appeared(placeBefore, mc.level.getBlockState(placeAt)) || appeared(nextBefore, mc.level.getBlockState(placeNext))) add("place", 1);
+			if (counts()) add("place", 1);
 		} catch (Throwable ignored) {
 			// not counted
-		} finally {
-			placeAt = null;
 		}
 	}
 
-	private static boolean appeared(BlockState before, BlockState after) {
-		return before != after && (before.isAir() || before.canBeReplaced()) && !after.isAir() && !after.canBeReplaced();
-	}
-
-	/** You hit something (MultiPlayerGameMode.attack): remember it, and count a critical hit. */
-	public static void attacked(Player p, Entity target) {
+	/** You hit something: remember it, and count a critical hit. */
+	public static void attacked(Object target) {
 		if (FILE == null || target == null) return;
 		try {
-			if (!counts(p) || !(target instanceof LivingEntity living) || living.isDeadOrDying() || COUNTED.containsKey(target)) return;
+			Game g = Game.it();
+			if (!counts() || !g.living(target) || g.dead(target) || COUNTED.containsKey(target)) return;
 			HIT.put(target, System.currentTimeMillis());
-			boolean falling = !p.onGround() && p.getDeltaMovement().y < 0 && !p.onClimbable() && !p.isInWater() && !p.isPassenger() && !p.isSprinting();
-			if (falling && p.getAttackStrengthScale(0.5f) > 0.9f) add("crits", 1);
+			Me p = g.me();
+			boolean falling = !p.ground && p.vy < 0 && !p.climbing && !p.water && !p.riding && !p.sprinting;
+			if (falling && g.swungBack()) add("crits", 1);
 		} catch (Throwable ignored) {
 			// not counted
 		}
@@ -304,9 +250,9 @@ public final class Progress {
 		// closing the game from inside a world skips the save on the way out
 		Runtime.getRuntime().addShutdownHook(new Thread(Progress::save, "Nimbus progress"));
 		try {
-			Path f = Path.of(FILE);
+			Path f = Paths.get(FILE);
 			if (!Files.exists(f)) return;
-			JsonObject o = JsonParser.parseString(Files.readString(f, StandardCharsets.UTF_8)).getAsJsonObject();
+			JsonObject o = Net.json(Net.read(f)).getAsJsonObject();
 			if (!today.equals(o.has("day") ? o.get("day").getAsString() : "")) return;
 			for (Map.Entry<String, JsonElement> e : o.getAsJsonObject("stats").entrySet()) STATS.put(e.getKey(), e.getValue().getAsDouble());
 		} catch (Exception ignored) {
@@ -326,13 +272,13 @@ public final class Progress {
 		o.add("stats", stats);
 		o.addProperty("at", savedAt);
 		try {
-			Path f = Path.of(FILE);
+			Path f = Paths.get(FILE);
 			Path tmp = f.resolveSibling(f.getFileName() + ".tmp");
-			Files.writeString(tmp, o.toString(), StandardCharsets.UTF_8);
+			Net.write(tmp, o.toString());
 			Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
 		} catch (Exception e) {
 			try {
-				Files.writeString(Path.of(FILE), o.toString(), StandardCharsets.UTF_8);
+				Net.write(Paths.get(FILE), o.toString());
 			} catch (Exception ignored) {
 				// try again later
 			}
@@ -346,11 +292,11 @@ public final class Progress {
 		if (now - tasksChecked > 3000) {
 			tasksChecked = now;
 			try {
-				Path f = Path.of(TASKS_FILE);
+				Path f = Paths.get(TASKS_FILE);
 				long m = Files.exists(f) ? Files.getLastModifiedTime(f).toMillis() : 0;
 				if (m != tasksModified) {
 					tasksModified = m;
-					JsonObject o = m == 0 ? null : JsonParser.parseString(Files.readString(f, StandardCharsets.UTF_8)).getAsJsonObject();
+					JsonObject o = m == 0 ? null : Net.json(Net.read(f)).getAsJsonObject();
 					tasks = o != null && day.equals(o.get("day").getAsString()) ? o.getAsJsonArray("tasks") : new JsonArray();
 				}
 			} catch (Exception ignored) {
@@ -400,15 +346,15 @@ public final class Progress {
 			int dy = Math.round((1f - k) * -(h + 30));
 			int top = y + dy;
 			float glow = 0.5f + 0.5f * (float) Math.sin(age * 6);
-			c.rect(x - 1, top - 1, x + w + 1, top + h + 1, NimbusArt.argb(NimbusArt.mix(0xF59E0B, 0xFDE68A, glow), 0.95f));
-			c.rect(x, top, x + w, top + h, 0xF2120E26);
+			Ui.window(c, x, top, x + w, top + h);
+			c.rect(x + 2, top + 2, x + w - 2, top + 3, 0xFF000000 | NimbusArt.mix(0xF59E0B, 0xFDE68A, glow));
 			coin(c, x + 8, top + 8, age);
-			c.text(title, x + 30, top + 5, 0xFFFCD34D, true);
-			c.text(coins, x + w - 8 - c.textWidth(coins), top + 5, 0xFFFDE68A, true);
-			c.text(line, x + 30, top + 18, 0xFFFFFFFF, false);
+			c.text(title, x + 30, top + 6, 0xFFFCD34D, true);
+			c.text(coins, x + w - 8 - c.textWidth(coins), top + 6, 0xFFFDE68A, true);
+			c.text(line, x + 30, top + 18, Ui.TEXT, false);
 			// a strip that runs out with the card
-			int bar = Math.round((w - 2) * NimbusArt.clamp01(1f - age / (CHEER_MS / 1000f)));
-			c.rect(x + 1, top + h - 2, x + 1 + bar, top + h - 1, 0x99FBBF24);
+			int bar = Math.round((w - 4) * NimbusArt.clamp01(1f - age / (CHEER_MS / 1000f)));
+			c.rect(x + 2, top + h - 3, x + 2 + bar, top + h - 2, 0xFFFBBF24);
 			y += h + 6;
 		}
 	}

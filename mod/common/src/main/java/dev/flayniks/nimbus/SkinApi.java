@@ -3,17 +3,12 @@ package dev.flayniks.nimbus;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
@@ -24,17 +19,6 @@ import java.util.concurrent.TimeUnit;
 
 /** Mojang's skin and cape endpoints, called with the game's own sign-in. */
 public final class SkinApi {
-	private static final HttpClient HTTP = HttpClient.newBuilder()
-		.connectTimeout(Duration.ofSeconds(10))
-		.followRedirects(HttpClient.Redirect.NORMAL)
-		.build();
-
-	private static final java.util.concurrent.ExecutorService LOOKUPS = java.util.concurrent.Executors.newCachedThreadPool(r -> {
-		Thread t = new Thread(r, "Nimbus skin lookup");
-		t.setDaemon(true);
-		return t;
-	});
-
 	private SkinApi() {
 	}
 
@@ -94,12 +78,12 @@ public final class SkinApi {
 
 	private static String prop(String key, String fallback) {
 		String v = System.getProperty(key);
-		return v == null || v.isBlank() ? fallback : v;
+		return Net.blank(v) ? fallback : v;
 	}
 
 	private static String base() {
 		String url = System.getProperty("nimbus.services");
-		return url == null || url.isBlank() ? "https://api.minecraftservices.com" : url;
+		return Net.blank(url) ? "https://api.minecraftservices.com" : url;
 	}
 
 	public static Profile profile(String token) throws IOException {
@@ -144,16 +128,16 @@ public final class SkinApi {
 				} catch (IOException e) {
 					return null;
 				}
-			}, LOOKUPS)
+			}, Net.POOL)
 			: CompletableFuture.completedFuture(null);
 
 		Results out = new Results();
 		String galleryError = null;
 		try {
 			StringBuilder url = new StringBuilder(prop("nimbus.gallery", "https://api.mineskin.org")).append("/v2/skins?size=24");
-			if (!q.isEmpty()) url.append("&filter=").append(URLEncoder.encode(q, StandardCharsets.UTF_8));
-			if (after != null) url.append("&after=").append(URLEncoder.encode(after, StandardCharsets.UTF_8));
-			JsonObject o = JsonParser.parseString(getText(url.toString())).getAsJsonObject();
+			if (!q.isEmpty()) url.append("&filter=").append(encode(q));
+			if (after != null) url.append("&after=").append(encode(after));
+			JsonObject o = Net.json(getText(url.toString())).getAsJsonObject();
 			List<String> names = new ArrayList<>();
 			List<String> hashes = new ArrayList<>();
 			Set<String> seen = new HashSet<>();
@@ -198,17 +182,17 @@ public final class SkinApi {
 	public static Found player(String name) throws IOException {
 		String mojang = prop("nimbus.mojang", "https://api.mojang.com");
 		String sessions = prop("nimbus.mojang", "https://sessionserver.mojang.com");
-		HttpResponse<String> res = get(mojang + "/users/profiles/minecraft/" + URLEncoder.encode(name, StandardCharsets.UTF_8));
-		if (res.statusCode() == 404 || res.statusCode() == 204 || res.body() == null || res.body().isBlank()) return null;
-		if (res.statusCode() != 200) throw new Failure("Mojang's name lookup answered " + res.statusCode() + ".");
+		Net.Answer res = get(mojang + "/users/profiles/minecraft/" + encode(name));
+		if (res.code == 404 || res.code == 204 || res.body.length == 0) return null;
+		if (res.code != 200) throw new Failure("Mojang's name lookup answered " + res.code + ".");
 		try {
-			JsonObject who = JsonParser.parseString(res.body()).getAsJsonObject();
+			JsonObject who = Net.json(res.text()).getAsJsonObject();
 			String id = str(who, "id");
-			JsonObject profile = JsonParser.parseString(getText(sessions + "/session/minecraft/profile/" + id)).getAsJsonObject();
+			JsonObject profile = Net.json(getText(sessions + "/session/minecraft/profile/" + id)).getAsJsonObject();
 			for (JsonElement e : profile.getAsJsonArray("properties")) {
 				JsonObject property = e.getAsJsonObject();
 				if (!"textures".equals(str(property, "name"))) continue;
-				JsonObject tex = JsonParser.parseString(new String(Base64.getDecoder().decode(str(property, "value")), StandardCharsets.UTF_8))
+				JsonObject tex = Net.json(new String(Base64.getDecoder().decode(str(property, "value")), StandardCharsets.UTF_8))
 					.getAsJsonObject().getAsJsonObject("textures");
 				JsonObject skin = tex == null ? null : tex.getAsJsonObject("SKIN");
 				if (skin == null) return null; // a default skin: nothing to copy
@@ -224,85 +208,73 @@ public final class SkinApi {
 		}
 	}
 
-	private static HttpResponse<String> get(String url) throws IOException {
+	private static String encode(String s) throws IOException {
+		return URLEncoder.encode(s, "UTF-8");
+	}
+
+	private static Net.Answer get(String url) throws IOException {
 		try {
-			return HTTP.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(15))
-				.header("User-Agent", "NimbusCore").header("Accept", "application/json").GET().build(), HttpResponse.BodyHandlers.ofString());
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			throw new Failure("Cancelled.");
+			return Net.get(url, 15_000, "Accept", "application/json");
 		} catch (IOException | IllegalArgumentException e) {
 			throw new Failure("Can't reach Mojang right now. Check your internet.");
 		}
 	}
 
 	private static String getText(String url) throws IOException {
-		HttpResponse<String> res = get(url);
-		if (res.statusCode() != 200) throw new Failure("The server answered " + res.statusCode() + ". Try again soon.");
-		return res.body();
+		Net.Answer res = get(url);
+		if (res.code != 200) throw new Failure("The server answered " + res.code + ". Try again soon.");
+		return res.text();
 	}
 
 	private static CompletableFuture<byte[]> downloadAsync(String url) {
-		try {
-			return HTTP.sendAsync(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(20)).header("User-Agent", "NimbusCore").GET().build(),
-					HttpResponse.BodyHandlers.ofByteArray())
-				.thenApply(r -> r.statusCode() == 200 ? r.body() : null)
-				.exceptionally(e -> null);
-		} catch (IllegalArgumentException e) {
-			return CompletableFuture.completedFuture(null);
-		}
+		return CompletableFuture.supplyAsync(() -> {
+			try {
+				Net.Answer res = Net.get(url, 20_000);
+				return res.code == 200 ? res.body : null;
+			} catch (IOException | IllegalArgumentException e) {
+				return null;
+			}
+		}, Net.POOL);
 	}
 
 	/** Downloads a skin or cape image. */
 	public static byte[] download(String url) throws IOException {
 		String src = url.replaceFirst("^http://textures\\.minecraft\\.net/", "https://textures.minecraft.net/");
+		Net.Answer res;
 		try {
-			HttpResponse<byte[]> res = HTTP.send(HttpRequest.newBuilder(URI.create(src)).timeout(Duration.ofSeconds(20)).GET().build(),
-				HttpResponse.BodyHandlers.ofByteArray());
-			if (res.statusCode() != 200) throw new Failure("Could not download that texture (" + res.statusCode() + ").");
-			return res.body();
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			throw new Failure("Cancelled.");
-		} catch (Failure e) {
-			throw e;
+			res = Net.get(src, 20_000);
 		} catch (IOException | IllegalArgumentException e) {
 			throw new Failure("Can't reach Mojang right now. Check your internet.");
 		}
+		if (res.code != 200) throw new Failure("Could not download that texture (" + res.code + ").");
+		return res.body;
 	}
 
-	private static void write(ByteArrayOutputStream out, String s) {
-		out.writeBytes(s.getBytes(StandardCharsets.UTF_8));
+	private static void write(ByteArrayOutputStream out, String s) throws IOException {
+		out.write(s.getBytes(StandardCharsets.UTF_8));
 	}
 
 	private static String send(String token, String method, String path, byte[] body, String type) throws IOException {
-		if (token == null || token.isBlank() || token.equals("0")) {
+		if (Net.blank(token) || token.equals("0")) {
 			throw new Failure("Sign in with a Microsoft account in Nimbus to change skins.");
 		}
-		HttpRequest.Builder req = HttpRequest.newBuilder(URI.create(base() + path))
-			.timeout(Duration.ofSeconds(25))
-			.header("Authorization", "Bearer " + token)
-			.header("Accept", "application/json");
-		if (type != null) req.header("Content-Type", type);
-		req.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofByteArray(body));
-		HttpResponse<String> res;
+		List<String> headers = new ArrayList<>(Arrays.asList("Authorization", "Bearer " + token, "Accept", "application/json"));
+		if (type != null) headers.addAll(Arrays.asList("Content-Type", type));
+		Net.Answer res;
 		try {
-			res = HTTP.send(req.build(), HttpResponse.BodyHandlers.ofString());
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			throw new Failure("Cancelled.");
+			res = Net.send(method, base() + path, body, 25_000, headers.toArray(new String[0]));
 		} catch (IOException | IllegalArgumentException e) {
 			throw new Failure("Can't reach Mojang right now. Check your internet.");
 		}
-		int code = res.statusCode();
-		if (code >= 200 && code < 300) return res.body() == null ? "" : res.body();
+		int code = res.code;
+		if (code >= 200 && code < 300) return res.text();
 		if (code == 401) throw new Failure("Your sign-in expired. Restart the game from Nimbus.");
 		if (code == 429) throw new Failure("Mojang allows a few changes a minute. Wait a bit and try again.");
 		if (code == 404) throw new Failure("This account doesn't own Minecraft: Java Edition.");
 		if (code == 400) {
 			String msg = "";
 			try {
-				JsonElement e = JsonParser.parseString(res.body()).getAsJsonObject().get("errorMessage");
+				JsonElement e = Net.json(res.text()).getAsJsonObject().get("errorMessage");
 				if (e != null) msg = e.getAsString();
 			} catch (RuntimeException ignored) {
 				// keep the generic message
@@ -314,7 +286,7 @@ public final class SkinApi {
 
 	private static Profile parse(String json) throws IOException {
 		try {
-			JsonObject o = JsonParser.parseString(json).getAsJsonObject();
+			JsonObject o = Net.json(json).getAsJsonObject();
 			Profile p = new Profile();
 			p.id = str(o, "id");
 			p.name = str(o, "name");

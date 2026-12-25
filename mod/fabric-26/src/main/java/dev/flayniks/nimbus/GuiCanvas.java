@@ -36,8 +36,22 @@ public final class GuiCanvas implements Canvas {
 	@Override
 	public void picture(String name, int x, int y, int w, int h) {
 		Object id = CosmeticsDraw.texture(name);
-		if (id == null || w <= 0 || h <= 0) return;
-		Compat.blit(g, id, x, y, w, h);
+		image(id, x, y, w, h, 0f, 0f, 1f, 1f);
+	}
+
+	@Override
+	public void image(Object id, int x, int y, int w, int h, float u0, float v0, float u1, float v1) {
+		if (id != null && w > 0 && h > 0) Compat.blit(g, id, x, y, w, h, u0, v0, u1, v1);
+	}
+
+	@Override
+	public void clip(int x1, int y1, int x2, int y2) {
+		g.enableScissor(x1, y1, x2, y2);
+	}
+
+	@Override
+	public void unclip() {
+		g.disableScissor();
 	}
 
 	@Override

@@ -3,14 +3,9 @@ package dev.flayniks.nimbus;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -19,10 +14,6 @@ import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import net.minecraft.client.Minecraft;
-import net.minecraft.world.entity.player.Player;
-import org.joml.Matrix4f;
-import org.joml.Vector3f;
 
 /**
  * Hats, pets, wings, auras and player models on players. Yours come from the file the launcher writes
@@ -58,11 +49,11 @@ public final class Cosmetics {
 		if (OWN_FILE != null && now - ownChecked > 1000) {
 			ownChecked = now;
 			try {
-				Path f = Path.of(OWN_FILE);
+				Path f = Paths.get(OWN_FILE);
 				long m = Files.exists(f) ? Files.getLastModifiedTime(f).toMillis() : 0;
 				if (m != ownModified) {
 					ownModified = m;
-					own = m == 0 ? new String[SLOTS.length] : worn(JsonParser.parseString(Files.readString(f)).getAsJsonObject());
+					own = m == 0 ? new String[SLOTS.length] : worn(Net.json(Net.read(f)).getAsJsonObject());
 				}
 			} catch (Exception ignored) {
 				// keep what we had
@@ -83,7 +74,6 @@ public final class Cosmetics {
 	// ------------------------------------------------------------------ what everyone else wears
 
 	private static final String API = System.getProperty("nimbus.api");
-	private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
 	private static final long KEEP_MS = 180_000;
 
 	private static final class Known {
@@ -100,10 +90,10 @@ public final class Cosmetics {
 	private static final Map<String, Known> KNOWN = new ConcurrentHashMap<>();
 	private static volatile Thread fetcher;
 
-	private static String[] others(Player p) {
-		if (API == null || API.isBlank()) return null;
-		String key = p.getUUID().toString().replace("-", "");
-		Known k = KNOWN.computeIfAbsent(key, (x) -> new Known(p.getName().getString()));
+	private static String[] others(Object p) {
+		if (Net.blank(API)) return null;
+		String key = Game.it().uuid(p).toString().replace("-", "");
+		Known k = KNOWN.computeIfAbsent(key, (x) -> new Known(Game.it().name(p)));
 		if (!k.wanted && System.currentTimeMillis() - k.at > KEEP_MS) k.wanted = true;
 		startFetcher();
 		return k.worn;
@@ -115,9 +105,9 @@ public final class Cosmetics {
 	 */
 	public static boolean isNimbus(UUID uuid, String name) {
 		try {
-			Minecraft mc = Minecraft.getInstance();
-			if (mc.player != null && mc.player.getUUID().equals(uuid)) return true;
-			if (API == null || API.isBlank() || uuid == null) return false;
+			Object self = Game.it().self();
+			if (self != null && Game.it().uuid(self).equals(uuid)) return true;
+			if (Net.blank(API) || uuid == null) return false;
 			String key = uuid.toString().replace("-", "");
 			Known k = KNOWN.computeIfAbsent(key, (x) -> new Known(name));
 			if (!k.wanted && System.currentTimeMillis() - k.at > KEEP_MS) k.wanted = true;
@@ -159,11 +149,9 @@ public final class Cosmetics {
 		}
 		JsonObject body = new JsonObject();
 		body.add("players", players);
-		HttpRequest req = HttpRequest.newBuilder(URI.create(API.replaceAll("/+$", "") + "/cosmetics/get")).timeout(Duration.ofSeconds(8))
-			.header("content-type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
-		HttpResponse<String> res = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
-		if (res.statusCode() != 200) return;
-		JsonObject found = JsonParser.parseString(res.body()).getAsJsonObject().getAsJsonObject("cosmetics");
+		Net.Answer res = Net.post(API.replaceAll("/+$", "") + "/cosmetics/get", body.toString(), 8000);
+		if (res.code != 200) return;
+		JsonObject found = Net.json(res.text()).getAsJsonObject().getAsJsonObject("cosmetics");
 		long now = System.currentTimeMillis();
 		for (Map.Entry<String, Known> e : ask) {
 			Known k = e.getValue();
@@ -246,31 +234,31 @@ public final class Cosmetics {
 	 * Everything `player` wears, added to `mesh` with positions relative to the camera.
 	 * `light` is the packed light at the player.
 	 */
-	public static void collect(Player player, double camX, double camY, double camZ, float pt, int light, CosmeticMesh mesh) {
+	public static void collect(Object player, double camX, double camY, double camZ, float pt, int light, CosmeticMesh mesh) {
 		try {
-			Minecraft mc = Minecraft.getInstance();
-			boolean local = player == mc.player;
+			Game game = Game.it();
+			boolean local = player == game.self();
 			if (!local && !showOthers()) return;
-			if (player.isInvisible() || player.isSpectator()) return;
+			if (game.unseen(player)) return;
 			String[] worn = local ? own() : others(player);
 			if (worn == null) return;
 			Map<String, CosmeticModel.Item> items = CosmeticModel.items();
 			long now = System.nanoTime();
-			Live live = LIVE.computeIfAbsent(player.getUUID(), (u) -> new Live());
+			Live live = LIVE.computeIfAbsent(game.uuid(player), (u) -> new Live());
 			float dt = live.last == 0 ? 0f : Math.min(0.1f, (now - live.last) / 1e9f);
 			live.last = now;
 			live.seen = now;
 			float t = (now - START) / 1e9f + live.phase;
 
-			double x = lerp(pt, player.xo, player.getX());
-			double y = lerp(pt, player.yo, player.getY());
-			double z = lerp(pt, player.zo, player.getZ());
-			float bodyYaw = rotLerp(pt, player.yBodyRotO, player.yBodyRot);
-			float headYaw = rotLerp(pt, player.yHeadRotO, player.yHeadRot);
-			float pitch = (float) lerp(pt, player.xRotO, player.getXRot());
-			String pose = player.getPose().name();
-			boolean lying = pose.equals("SWIMMING") || pose.equals("FALL_FLYING") || pose.equals("SLEEPING") || pose.equals("SPIN_ATTACK");
-			boolean crouch = player.isCrouching();
+			Avatar a = game.avatar(player, pt);
+			double x = lerp(pt, a.xo, a.x);
+			double y = lerp(pt, a.yo, a.y);
+			double z = lerp(pt, a.zo, a.z);
+			float bodyYaw = rotLerp(pt, a.bodyYawO, a.bodyYaw);
+			float headYaw = rotLerp(pt, a.headYawO, a.headYaw);
+			float pitch = (float) lerp(pt, a.pitchO, a.pitch);
+			boolean lying = a.lying();
+			boolean crouch = a.crouch;
 			float rx = (float) (x - camX);
 			float ry = (float) (y - camY);
 			float rz = (float) (z - camZ);
@@ -278,13 +266,13 @@ public final class Cosmetics {
 
 			CosmeticModel.Item model = worn.length > MODEL && worn[MODEL] != null ? items.get(worn[MODEL]) : null;
 			if (model != null && model.model == null) model = null;
-			if (model != null) drawModel(player, model, local, live, t, dt, x, y, z, bodyYaw, headYaw, pitch, pt, lying, crouch, camX, camY, camZ, light, mesh);
+			if (model != null) drawModel(player, a, model, local, live, t, dt, x, y, z, bodyYaw, headYaw, pitch, camX, camY, camZ, light, mesh);
 			for (int s = 0; s < 4; s++) {
 				CosmeticModel.Item item = worn[s] == null ? null : items.get(worn[s]);
 				if (item == null) continue;
 				// a model has no head or back for a hat or wings to sit on
 				if (model != null && (s == 0 || s == 2)) continue;
-				Matrix4f m = new Matrix4f();
+				Mat4 m = new Mat4();
 				switch (s) {
 					case 0 -> { // hat: rides the head
 						if (lying) continue;
@@ -329,8 +317,8 @@ public final class Cosmetics {
 	}
 
 	/** A player model, standing in for the player: posed like them, in the state they chose. */
-	private static void drawModel(Player player, CosmeticModel.Item item, boolean local, Live live, float t, float dt, double x, double y, double z,
-			float bodyYaw, float headYaw, float pitch, float pt, boolean lying, boolean crouch, double camX, double camY, double camZ, int light, CosmeticMesh mesh) {
+	private static void drawModel(Object player, Avatar a, CosmeticModel.Item item, boolean local, Live live, float t, float dt, double x, double y, double z,
+			float bodyYaw, float headYaw, float pitch, double camX, double camY, double camZ, int light, CosmeticMesh mesh) {
 		CosmeticModel.State st = local ? ModelState.own() : ModelState.of(player, item.model);
 		if (!item.id.equals(live.modelId)) {
 			live.modelId = item.id;
@@ -347,35 +335,32 @@ public final class Cosmetics {
 		st.changed = live.formChanged;
 		CosmeticModel.Trans tr = CosmeticModel.transition(st, t);
 		if (item.model.rigs.length > 0) {
-			drawRig(player, item, live, st, tr, dt, x, y, z, bodyYaw, headYaw, pitch, pt, camX, camY, camZ, light, mesh);
+			drawRig(a, item, live, st, tr, dt, x, y, z, bodyYaw, headYaw, pitch, camX, camY, camZ, light, mesh);
 			return;
 		}
 
 		CosmeticModel.Pose pose = new CosmeticModel.Pose();
 		pose.yaw = -(((headYaw - bodyYaw) % 360 + 540) % 360 - 180);
 		pose.pitch = pitch;
-		try {
-			pose.walk = player.walkAnimation.position(pt);
-			pose.speed = Math.min(1f, player.walkAnimation.speed(pt));
-			pose.attack = Compat.attackAnim(player, pt);
-		} catch (Throwable ignored) {
-			// standing still then
-		}
-		pose.crouch = crouch;
+		pose.walk = a.walk;
+		pose.speed = Math.min(1f, a.walkSpeed);
+		pose.attack = a.attack;
+		pose.crouch = a.crouch;
+		boolean lying = a.lying();
 		if (lying) pose.speed = Math.max(pose.speed, 0.3f);
 
-		Matrix4f m = new Matrix4f().translate((float) (x - camX), (float) (y - camY), (float) (z - camZ)).rotateY(-bodyYaw * D2R);
+		Mat4 m = new Mat4().translate((float) (x - camX), (float) (y - camY), (float) (z - camZ)).rotateY(-bodyYaw * D2R);
 		// swimming and gliding: tipped forward, lying along the way they go
 		if (lying) m.translate(0, 0.35f, 0).rotateX(80 * D2R).translate(0, -0.6f, 0);
-		if (crouch) m.translate(0, -0.12f, 0);
+		if (a.crouch) m.translate(0, -0.12f, 0);
 		m.scale(PX);
 		for (CosmeticModel.Part p : item.parts) CosmeticModel.emit(p, m, t, light, mesh, pose, st, tr);
 		emitFx(item, MODEL, m, live, dt, camX, camY, camZ, st, tr, null);
 	}
 
 	/** A model with a skeleton: its clips picked by what the player is doing. */
-	private static void drawRig(Player player, CosmeticModel.Item item, Live live, CosmeticModel.State st, CosmeticModel.Trans tr, float dt, double x, double y, double z,
-			float bodyYaw, float headYaw, float pitch, float pt, double camX, double camY, double camZ, int light, CosmeticMesh mesh) {
+	private static void drawRig(Avatar a, CosmeticModel.Item item, Live live, CosmeticModel.State st, CosmeticModel.Trans tr, float dt, double x, double y, double z,
+			float bodyYaw, float headYaw, float pitch, double camX, double camY, double camZ, int light, CosmeticMesh mesh) {
 		int form = Math.min(tr != null ? tr.show : st.form, live.motions.length - 1);
 		if (live.motions[form] == null) {
 			Rig rig = Rig.get(item.model.rigs[form]);
@@ -386,33 +371,31 @@ public final class Cosmetics {
 		Rig.Motion motion = live.motions[form];
 
 		// how fast they go, from where they were a tick ago (evened out: other players move in steps)
-		double dx = (player.getX() - player.xo) * 20;
-		double dz = (player.getZ() - player.zo) * 20;
+		double dx = (a.x - a.xo) * 20;
+		double dz = (a.z - a.zo) * 20;
 		float ease = 1f - (float) Math.exp(-dt * 14);
 		live.move += ((float) Math.sqrt(dx * dx + dz * dz) - live.move) * ease;
-		live.vy += ((float) (player.getY() - player.yo) * 20 - live.vy) * (1f - (float) Math.exp(-dt * 30));
+		live.vy += ((float) (a.y - a.yo) * 20 - live.vy) * (1f - (float) Math.exp(-dt * 30));
 		float yaw = bodyYaw * D2R;
-		String pose = player.getPose().name();
 		Rig.State s = new Rig.State();
 		s.move = live.move;
 		s.back = -Math.sin(yaw) * dx + Math.cos(yaw) * dz < -0.35 * live.move;
 		s.vy = live.vy;
-		s.sleep = pose.equals("SLEEPING");
-		s.glide = pose.equals("FALL_FLYING") || pose.equals("SPIN_ATTACK");
-		s.swim = pose.equals("SWIMMING");
-		s.sit = player.isPassenger();
-		s.crouch = player.isCrouching();
-		boolean climbing = player.onClimbable();
-		if (climbing) s.move = Math.max(s.move, Math.abs(s.vy));
-		s.air = !player.onGround() && !climbing && !player.isInWater();
+		s.sleep = a.sleep;
+		s.glide = a.glide || a.spin;
+		s.swim = a.swim;
+		s.sit = a.sit;
+		s.crouch = a.crouch;
+		if (a.climb) s.move = Math.max(s.move, Math.abs(s.vy));
+		s.air = !a.ground && !a.climb && !a.water;
 		// flying in creative, not falling: they stand on the air
-		live.level = s.air && Math.abs(player.getY() - player.yo) < 0.02 ? live.level + dt : 0;
+		live.level = s.air && Math.abs(a.y - a.yo) < 0.02 ? live.level + dt : 0;
 		if (live.level > 0.25f) {
 			s.air = false;
 			s.move *= 0.3f;
 		}
-		s.attack = Compat.attackAnim(player, pt);
-		s.hurt = player.hurtTime > 0;
+		s.attack = a.attack;
+		s.hurt = a.hurt;
 		if (!s.sleep) {
 			s.yaw = -(((headYaw - bodyYaw) % 360 + 540) % 360 - 180);
 			// swimming and gliding, the whole body points where they look
@@ -421,13 +404,12 @@ public final class Cosmetics {
 		motion.step(s, dt);
 		motion.deform();
 
-		Matrix4f m = new Matrix4f().translate((float) (x - camX), (float) (y - camY), (float) (z - camZ));
+		Mat4 m = new Mat4().translate((float) (x - camX), (float) (y - camY), (float) (z - camZ));
 		float turn = -yaw;
 		if (s.sleep) {
 			// lying along the bed, head on the pillow
 			float[] lying = motion.rig.lying();
-			net.minecraft.core.Direction bed = player.getBedOrientation();
-			if (bed != null) turn = (float) Math.atan2(bed.getStepX(), bed.getStepZ()) + (lying[1] < 0 ? (float) Math.PI : 0);
+			if (a.bed) turn = (float) Math.atan2(a.bedX, a.bedZ) + (lying[1] < 0 ? (float) Math.PI : 0);
 			m.rotateY(turn).scale(PX).translate(0, 0, -lying[0] - 8 * lying[1]);
 		} else {
 			m.rotateY(turn);
@@ -436,8 +418,8 @@ public final class Cosmetics {
 			if (s.sit) m.translate(0, 0.55f, 0);
 			m.scale(PX);
 		}
-		Matrix4f at = m;
-		if (tr != null) at = new Matrix4f(m).translate(tr.dx, 0, tr.dz).scale(tr.scale);
+		Mat4 at = m;
+		if (tr != null) at = new Mat4(m).translate(tr.dx, 0, tr.dz).scale(tr.scale);
 		motion.emit(at, st, tr, light, mesh);
 
 		if (live.fxBones == null) {
@@ -451,10 +433,9 @@ public final class Cosmetics {
 	}
 
 	/** The model a player wears (drawn instead of them), if any. */
-	static CosmeticModel.Item modelOf(Player p) {
+	static CosmeticModel.Item modelOf(Object p) {
 		try {
-			Minecraft mc = Minecraft.getInstance();
-			boolean local = p == mc.player;
+			boolean local = p == Game.it().self();
 			if (!local && !showOthers()) return null;
 			String[] worn = local ? own() : others(p);
 			if (worn == null || worn.length <= MODEL || worn[MODEL] == null) return null;
@@ -470,29 +451,34 @@ public final class Cosmetics {
 
 	/** Whether Minecraft should leave this player out: a model is drawn in their place. */
 	public static boolean hidesVanilla(Object entity) {
-		if (doll > 0 || !(entity instanceof Player p) || p.isInvisible() || p.isSpectator()) return false;
-		return modelOf(p) != null;
+		if (doll > 0 || !Game.it().isPlayer(entity) || Game.it().unseen(entity)) return false;
+		return modelOf(entity) != null;
 	}
 
 	/** How high a player's model stands, in blocks (0 without one): their name goes above it. */
 	public static double modelTop(Object entity) {
-		if (!(entity instanceof Player p)) return 0;
-		CosmeticModel.Item it = modelOf(p);
+		if (!Game.it().isPlayer(entity)) return 0;
+		CosmeticModel.Item it = modelOf(entity);
 		if (it == null) return 0;
-		int form = p == Minecraft.getInstance().player ? ModelState.form() : ModelState.of(p, it.model).form;
+		int form = entity == Game.it().self() ? ModelState.form() : ModelState.of(entity, it.model).form;
 		return it.model.height(form) * PX;
 	}
 
 	/** Every player in the world (for the versions whose hook runs once per frame). */
 	public static void collectAll(double camX, double camY, double camZ, float pt, boolean firstPerson, CosmeticMesh mesh) {
-		Minecraft mc = Minecraft.getInstance();
-		if (mc.level == null) return;
-		for (Player p : mc.level.players()) {
-			if (p == mc.player && firstPerson) continue;
-			if (p.distanceToSqr(camX, camY, camZ) > 96 * 96) continue;
+		Game game = Game.it();
+		if (game.world() == null) return;
+		Object self = game.self();
+		for (Object p : game.players()) {
+			if (p == self && firstPerson) continue;
+			Avatar a = game.avatar(p, pt);
+			double dx = a.x - camX;
+			double dy = a.y - camY;
+			double dz = a.z - camZ;
+			if (dx * dx + dy * dy + dz * dz > 96 * 96) continue;
 			int light = CosmeticMesh.FULL_BRIGHT;
 			try {
-				light = mc.getEntityRenderDispatcher().getPackedLightCoords(p, pt);
+				light = game.light(p, pt);
 			} catch (Throwable ignored) {
 				// full bright then
 			}
@@ -500,21 +486,21 @@ public final class Cosmetics {
 		}
 	}
 
-	private static void emitFx(CosmeticModel.Item item, int slot, Matrix4f m, Live live, float dt, double camX, double camY, double camZ) {
+	private static void emitFx(CosmeticModel.Item item, int slot, Mat4 m, Live live, float dt, double camX, double camY, double camZ) {
 		emitFx(item, slot, m, live, dt, camX, camY, camZ, null, null, null);
 	}
 
-	private static void emitFx(CosmeticModel.Item item, int slot, Matrix4f whole, Live live, float dt, double camX, double camY, double camZ, CosmeticModel.State st, CosmeticModel.Trans tr, Rig.Motion motion) {
+	private static void emitFx(CosmeticModel.Item item, int slot, Mat4 whole, Live live, float dt, double camX, double camY, double camZ, CosmeticModel.State st, CosmeticModel.Trans tr, Rig.Motion motion) {
 		if (dt <= 0f) return;
-		Vector3f p = new Vector3f();
-		Vector3f v = new Vector3f();
+		V3 p = new V3();
+		V3 v = new V3();
 		for (int i = 0; i < item.fx.length && i < 16; i++) {
 			CosmeticModel.Fx fx = item.fx[i];
 			if (!CosmeticModel.shows(fx.wf, fx.we, fx.wp, st, tr)) continue;
 			int a = slot * 16 + i;
 			live.acc[a] += dt * fx.rate;
 			if (live.acc[a] < 1f) continue;
-			Matrix4f m = fx.body && motion != null ? new Matrix4f(whole).mul(motion.bone(live.fxBones[i])) : whole;
+			Mat4 m = fx.body && motion != null ? new Mat4(whole).mul(motion.bone(live.fxBones[i])) : whole;
 			while (live.acc[a] >= 1f && live.particles.size() < 220) {
 				live.acc[a] -= 1f;
 				float dx = RND.nextFloat() * 2 - 1;
@@ -556,7 +542,7 @@ public final class Cosmetics {
 	}
 
 	private static void drawParticles(Live live, float dt, float t, double camX, double camY, double camZ, int light, CosmeticMesh mesh) {
-		Matrix4f m = new Matrix4f();
+		Mat4 m = new Mat4();
 		Iterator<Particle> it = live.particles.iterator();
 		while (it.hasNext()) {
 			Particle q = it.next();
@@ -585,9 +571,9 @@ public final class Cosmetics {
 		}
 	}
 
-	private static void cube(Matrix4f m, int argb, int light, int batch, CosmeticMesh mesh) {
-		Vector3f v = new Vector3f();
-		Vector3f n = new Vector3f();
+	private static void cube(Mat4 m, int argb, int light, int batch, CosmeticMesh mesh) {
+		V3 v = new V3();
+		V3 n = new V3();
 		for (int f = 0; f < 6; f++) {
 			m.transformDirection(n.set(CosmeticModel.NORMALS[f][0], CosmeticModel.NORMALS[f][1], CosmeticModel.NORMALS[f][2])).normalize();
 			float[] c = CosmeticModel.CORNERS[f];

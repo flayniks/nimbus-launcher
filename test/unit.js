@@ -1641,3 +1641,17 @@ test('the 2.0 look: old defaults move along once, choices people made stay', asy
   await again.init();
   assert.deepEqual([again.getSettings().accent, again.getSettings().theme, again.getSettings().lookVersion], ['violet', 'midnight', 2]);
 });
+
+test('the game gets the launcher\'s colours and knows its landscapes', async () => {
+  const { ACCENTS, accentOf } = require('../src/core/launcher');
+  const page = fs.readFileSync(path.join(__dirname, '../src/renderer/js/pages/settings.js'), 'utf8');
+  const list = [...page.slice(page.indexOf('const ACCENTS')).split('];')[0].matchAll(/\['(\w+)', '#(\w{6})', '#(\w{6})'\]/g)];
+  assert.ok(list.length >= 7);
+  assert.deepEqual(ACCENTS, Object.fromEntries(list.map((m) => [m[1], [m[2], m[3]]])));
+  assert.equal(accentOf({ accent: 'grass' }), '4ca93a,8ddb6c');
+  assert.equal(accentOf({ accent: 'custom', customA1: '#FF0000', customA2: '#00ff00' }), 'ff0000,00ff00');
+  assert.equal(accentOf({ accent: 'custom', customA1: 'red', customA2: '#00ff00' }), null);
+  assert.equal(accentOf({ accent: 'gone' }), null);
+  const { SCENES } = await import('../src/renderer/js/scenes.js');
+  for (const [id] of SCENES) assert.ok(fs.existsSync(path.join(__dirname, `../mod/common/src/main/resources/assets/nimbus/textures/gui/scene_${id}.png`)), id);
+});

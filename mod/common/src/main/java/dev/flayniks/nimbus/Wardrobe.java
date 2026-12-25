@@ -4,9 +4,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -40,7 +38,7 @@ public final class Wardrobe {
 
 	public Wardrobe(Path fallback) {
 		String prop = System.getProperty("nimbus.wardrobe");
-		this.dir = prop == null || prop.isBlank() ? fallback : Path.of(prop);
+		this.dir = Net.blank(prop) ? fallback : java.nio.file.Paths.get(prop);
 	}
 
 	public List<Entry> list() {
@@ -163,7 +161,7 @@ public final class Wardrobe {
 	/** Which wardrobe skin an account wears, tied to the texture Mojang gave back (shared with the launcher). */
 	public String wornId(String uuid, String url) {
 		try {
-			JsonObject worn = JsonParser.parseString(Files.readString(dir.resolve("worn.json"))).getAsJsonObject();
+			JsonObject worn = Net.json(Net.read(dir.resolve("worn.json"))).getAsJsonObject();
 			JsonObject w = worn.getAsJsonObject(uuid);
 			if (w != null && url != null && url.equals(w.get("url").getAsString())) return w.get("id").getAsString();
 		} catch (IOException | RuntimeException ignored) {
@@ -177,7 +175,7 @@ public final class Wardrobe {
 			Path file = dir.resolve("worn.json");
 			JsonObject worn;
 			try {
-				worn = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+				worn = Net.json(Net.read(file)).getAsJsonObject();
 			} catch (IOException | RuntimeException e) {
 				worn = new JsonObject();
 			}
@@ -198,7 +196,7 @@ public final class Wardrobe {
 
 	private JsonArray index() {
 		try {
-			JsonElement e = JsonParser.parseString(Files.readString(dir.resolve("index.json")));
+			JsonElement e = Net.json(Net.read(dir.resolve("index.json")));
 			if (e.isJsonArray()) return e.getAsJsonArray();
 		} catch (IOException | RuntimeException ignored) {
 			// no wardrobe yet
@@ -208,7 +206,7 @@ public final class Wardrobe {
 
 	private static void save(Path file, JsonElement json) throws IOException {
 		Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-		Files.writeString(tmp, new GsonBuilder().setPrettyPrinting().create().toJson(json), StandardCharsets.UTF_8);
+		Net.write(tmp, new GsonBuilder().setPrettyPrinting().create().toJson(json));
 		Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
 	}
 

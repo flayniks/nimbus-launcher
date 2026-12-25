@@ -12,8 +12,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
-import org.joml.Matrix4f;
-import org.joml.Vector3f;
 
 /**
  * The cosmetics as built by tools/cosmetics (assets/nimbus/cosmetics.json): parts made of boxes,
@@ -152,7 +150,7 @@ final class CosmeticModel {
 		Map<String, Item> out = new HashMap<>();
 		try (InputStream in = CosmeticModel.class.getResourceAsStream("/assets/nimbus/cosmetics.json")) {
 			if (in != null) {
-				JsonObject root = JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
+				JsonObject root = new JsonParser().parse(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
 				for (JsonElement e : root.getAsJsonArray("items")) {
 					Item item = item(e.getAsJsonObject());
 					out.put(item.id, item);
@@ -456,7 +454,7 @@ final class CosmeticModel {
 	private static final float TAU = (float) (Math.PI * 2);
 	private static final float D2R = (float) (Math.PI / 180);
 
-	private static void rotate(Matrix4f m, char ax, float deg) {
+	private static void rotate(Mat4 m, char ax, float deg) {
 		if (deg == 0f) return;
 		float rad = deg * D2R;
 		if (ax == 'x') m.rotateX(rad);
@@ -473,7 +471,7 @@ final class CosmeticModel {
 		return r < 0 ? r + b : r;
 	}
 
-	static void animate(Matrix4f m, Anim a, float t) {
+	static void animate(Mat4 m, Anim a, float t) {
 		switch (a.t) {
 			case "spin" -> rotate(m, a.ax, a.sp * t + a.ph);
 			case "sway" -> rotate(m, a.ax, a.amp * wave(a.sp, a.ph, t));
@@ -525,7 +523,7 @@ final class CosmeticModel {
 	}
 
 	/** How a player model's role part moves (the same maths as the launcher's role()). */
-	static void role(Matrix4f m, int role, Pose pose, float t, float ks) {
+	static void role(Mat4 m, int role, Pose pose, float t, float ks) {
 		if (role < 0 || pose == null) return;
 		float c = (float) Math.cos(pose.walk * 0.6662f) * pose.speed * ks;
 		final float r2d = 1 / D2R;
@@ -579,11 +577,11 @@ final class CosmeticModel {
 		return (wf < 0 || wf == form) && (we < 0 || we == s.face) && (wp < 0 || wp == (s.power ? 1 : 0));
 	}
 
-	static void partMatrix(Matrix4f m, Part p, float t) {
+	static void partMatrix(Mat4 m, Part p, float t) {
 		partMatrix(m, p, t, null, null);
 	}
 
-	static void partMatrix(Matrix4f m, Part p, float t, Pose pose, Trans tr) {
+	static void partMatrix(Mat4 m, Part p, float t, Pose pose, Trans tr) {
 		m.translate(p.px, p.py, p.pz);
 		if (tr != null && p.wf >= 0) {
 			m.translate(tr.dx, 0, tr.dz);
@@ -663,17 +661,17 @@ final class CosmeticModel {
 	static final float[][] NORMALS = {{-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}};
 
 	/** Adds a part and its children, transformed by `parent`, to the mesh. */
-	static void emit(Part p, Matrix4f parent, float t, int light, CosmeticMesh mesh) {
+	static void emit(Part p, Mat4 parent, float t, int light, CosmeticMesh mesh) {
 		emit(p, parent, t, light, mesh, null, null, null);
 	}
 
 	/** The same for a player model's part, posed, in its state. */
-	static void emit(Part p, Matrix4f parent, float t, int light, CosmeticMesh mesh, Pose pose, State st, Trans tr) {
+	static void emit(Part p, Mat4 parent, float t, int light, CosmeticMesh mesh, Pose pose, State st, Trans tr) {
 		if (!shows(p.wf, p.we, p.wp, st, tr)) return;
-		Matrix4f m = new Matrix4f(parent);
+		Mat4 m = new Mat4(parent);
 		partMatrix(m, p, t, pose, tr);
-		Vector3f v = new Vector3f();
-		Vector3f n = new Vector3f();
+		V3 v = new V3();
+		V3 n = new V3();
 		int count = p.colour.length;
 		for (int i = 0; i < count; i++) {
 			float x = p.box[i * 6];
@@ -701,12 +699,12 @@ final class CosmeticModel {
 		for (Part c : p.children) emit(c, m, t, light, mesh, pose, st, tr);
 	}
 
-	private static void emitShape(Shape s, Matrix4f m, float t, int light, CosmeticMesh mesh) {
+	private static void emitShape(Shape s, Mat4 m, float t, int light, CosmeticMesh mesh) {
 		int batch = s.tex != null ? mesh.textured(s.tex) : (s.flags & SEE) != 0 ? CosmeticMesh.SEE : CosmeticMesh.SOLID;
 		int l = (s.flags & GLOW) != 0 ? CosmeticMesh.FULL_BRIGHT : light;
 		int argb = s.tex != null ? 0xFFFFFFFF : colour(s.colour, s.flags, t, 0, 0, 0);
-		Vector3f v = new Vector3f();
-		Vector3f n = new Vector3f();
+		V3 v = new V3();
+		V3 n = new V3();
 		float[] d = s.v;
 		int count = d.length / 8;
 		for (int i = 0; i < count; i++) {

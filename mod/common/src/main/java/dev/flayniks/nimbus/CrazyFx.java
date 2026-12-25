@@ -2,24 +2,12 @@ package dev.flayniks.nimbus;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.events.ContainerEventHandler;
-import net.minecraft.client.gui.components.events.GuiEventListener;
-import net.minecraft.client.gui.screens.ChatScreen;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
-import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
 
 /**
- * Crazy animations, off until switched on in Nimbus Features. Menus burst in, the cursor
+ * Crazy animations, off until switched on in the Nimbus menu. Menus burst in, the cursor
  * leaves a rainbow trail, the button under the mouse glows and sparkles float up behind
  * every menu. In game, hits, combos, level ups, pickups, damage, big landings and
  * sprinting each get their own show. All of it is rectangles, like the rest of Nimbus.
@@ -28,7 +16,7 @@ public final class CrazyFx {
 	private CrazyFx() {
 	}
 
-	static final String[] LEVELS = {"Wild", "Insane", "Maximum chaos"};
+	static final String[] LEVELS = {"Wild", "Insane", "Chaos"};
 	private static final float[] AMOUNT = {0.55f, 1f, 1.9f};
 
 	static boolean on() {
@@ -359,7 +347,7 @@ public final class CrazyFx {
 	private static final int ZOOM = 2;
 
 	private static final ArrayDeque<Boolean> PUSHED = new ArrayDeque<>();
-	private static Screen lastScreen;
+	private static Object lastScreen;
 	private static long openedAt;
 	private static long lastTransition;
 	private static int transition = -1;
@@ -370,23 +358,23 @@ public final class CrazyFx {
 	private static int lastMy;
 	private static boolean leftWas;
 	private static boolean rightWas;
-	private static AbstractWidget hoverWas;
+	private static int[] hoverWas;
 	private static float moteAcc;
 	private static float starIn = 1.5f;
 
-	/** Nimbus Features calls this when the switch is turned on. */
+	/** The Nimbus menu calls this when the switch is turned on. */
 	static void celebrate() {
 		celebrate = true;
 	}
 
-	/** How far a Nimbus Features row still has to slide in, `i` rows down the list. */
+	/** How far a Nimbus menu row still has to slide in, `i` rows down the list. */
 	static float slideIn(float seconds, int i) {
 		float k = NimbusArt.clamp01((seconds - i * 0.035f) / 0.4f);
 		return (1f - NimbusArt.easeOutBack(k)) * (i % 2 == 0 ? -90f : 90f);
 	}
 
 	/** Before a menu draws: notices a new menu and, for the zoom slam, scales it. */
-	public static void beforeScreen(Canvas c, Screen screen) {
+	public static void beforeScreen(Canvas c, Object screen) {
 		boolean pushed = false;
 		try {
 			long now = System.nanoTime();
@@ -395,7 +383,7 @@ public final class CrazyFx {
 				openedAt = now;
 				transition = -1;
 				// the loading screens flash past one after another: one bang is enough
-				if (part("fx.transitions") && !(screen instanceof ChatScreen) && now - lastTransition > 600_000_000L) {
+				if (part("fx.transitions") && Game.it().kind(screen) != Game.Kind.CHAT && now - lastTransition > 600_000_000L) {
 					transition = RND.nextInt(3);
 					seed = RND.nextInt();
 					lastTransition = now;
@@ -417,7 +405,7 @@ public final class CrazyFx {
 	}
 
 	/** After a menu draws: transition, glow, cursor trail and particles on top. */
-	public static void afterScreen(Canvas c, Screen screen, int mx, int my) {
+	public static void afterScreen(Canvas c, Object screen, int mx, int my) {
 		if (!PUSHED.isEmpty() && PUSHED.pop()) c.pop();
 		try {
 			if (!on()) {
@@ -588,7 +576,7 @@ public final class CrazyFx {
 
 	private static boolean mouse(boolean left) {
 		try {
-			return Compat.mouseDown(left);
+			return Game.it().mouseDown(left);
 		} catch (Throwable t) {
 			return false;
 		}
@@ -607,23 +595,23 @@ public final class CrazyFx {
 	}
 
 	/** The button under the mouse: a soft glow, a shine sweeping across and two comets racing round. */
-	private static void glow(Canvas c, Screen screen, int mx, int my, float t) {
-		AbstractWidget hover = hovered(screen.children(), mx, my, 0);
-		if (hover != hoverWas && hover != null) {
+	private static void glow(Canvas c, Object screen, int mx, int my, float t) {
+		int[] hover = Game.it().widgetAt(screen, mx, my);
+		if (hover != null && !java.util.Arrays.equals(hover, hoverWas)) {
 			for (int i = 0; i < many(10); i++) {
-				int[] pt = perimeter(hover.getX(), hover.getY(), hover.getX() + hover.getWidth(), hover.getY() + hover.getHeight(), rnd(0, 4000));
-				float vx = (pt[0] - (hover.getX() + hover.getWidth() / 2f)) * 1.5f;
-				float vy = (pt[1] - (hover.getY() + hover.getHeight() / 2f)) * 3f;
+				int[] pt = perimeter(hover[0], hover[1], hover[0] + hover[2], hover[1] + hover[3], rnd(0, 4000));
+				float vx = (pt[0] - (hover[0] + hover[2] / 2f)) * 1.5f;
+				float vy = (pt[1] - (hover[1] + hover[3] / 2f)) * 3f;
 				P p = rainbow(add(MENU, SPARK, pt[0], pt[1], vx, vy, rnd(0.3f, 0.55f), 1, 0));
 				p.drag = 0.05f;
 			}
 		}
 		hoverWas = hover;
 		if (hover == null) return;
-		int x1 = hover.getX();
-		int y1 = hover.getY();
-		int x2 = x1 + hover.getWidth();
-		int y2 = y1 + hover.getHeight();
+		int x1 = hover[0];
+		int y1 = hover[1];
+		int x2 = x1 + hover[2];
+		int y2 = y1 + hover[3];
 		int col = hue(t * 0.35f);
 		for (int i = 1; i <= 3; i++) frame(c, x1 - i, y1 - i, x2 + i, y2 + i, NimbusArt.argb(col, 0.3f / i));
 		float band = (t * 0.9f) % 1.5f - 0.25f;
@@ -644,26 +632,6 @@ public final class CrazyFx {
 		}
 	}
 
-	/** The smallest button-sized widget under the mouse, looking inside lists too. */
-	private static AbstractWidget hovered(List<? extends GuiEventListener> children, int mx, int my, int depth) {
-		AbstractWidget best = null;
-		for (GuiEventListener l : children) {
-			AbstractWidget found = null;
-			if (l instanceof AbstractWidget w && Compat.shown(w) && mx >= w.getX() && my >= w.getY() && mx < w.getX() + w.getWidth() && my < w.getY() + w.getHeight()) {
-				if (w.getHeight() <= 40 && w.getWidth() <= 420) found = w;
-			}
-			if (found == null && depth < 3 && l instanceof ContainerEventHandler box) {
-				try {
-					found = hovered(box.children(), mx, my, depth + 1);
-				} catch (Throwable ignored) {
-					// not a list we can look into
-				}
-			}
-			if (found != null && (best == null || found.getWidth() * found.getHeight() < best.getWidth() * best.getHeight())) best = found;
-		}
-		return best;
-	}
-
 	// ------------------------------------------------------------------ in game
 
 	private static Object lastPlayer;
@@ -671,7 +639,7 @@ public final class CrazyFx {
 	private static int lastLevel = -1;
 	private static float lastProgress;
 	private static int lastSlot = -1;
-	private static Map<Item, Integer> lastItems;
+	private static Map<String, Integer> lastItems;
 	private static long itemsAt;
 	private static long settleUntil;
 	private static boolean hadScreen;
@@ -715,8 +683,8 @@ public final class CrazyFx {
 			HUD.last = 0;
 			return;
 		}
-		Minecraft mc = Minecraft.getInstance();
-		LocalPlayer p = mc.player;
+		Object self = Game.it().self();
+		Me p = self == null ? null : Game.it().me();
 		long now = System.nanoTime();
 		float dt = HUD.tick(now);
 		float t = seconds(now);
@@ -726,18 +694,18 @@ public final class CrazyFx {
 		}
 		int w = c.width();
 		int h = c.height();
-		Screen screen = Compat.screen();
-		if (p != lastPlayer) {
+		Object screen = Game.it().screen();
+		if (self != lastPlayer) {
 			// joined a world, respawned or changed dimension: start counting from here
 			if (lastPlayer == null) {
 				joinedAt = now;
 				welcomed = false;
 			}
-			lastPlayer = p;
-			lastHealth = p.getHealth();
-			lastLevel = p.experienceLevel;
-			lastProgress = p.experienceProgress;
-			lastSlot = Compat.selectedSlot(p);
+			lastPlayer = self;
+			lastHealth = p.health;
+			lastLevel = p.level;
+			lastProgress = p.progress;
+			lastSlot = p.slot;
 			lastItems = null;
 			minVy = 0;
 			wasGround = true;
@@ -745,20 +713,20 @@ public final class CrazyFx {
 		}
 		boolean action = part("fx.action");
 		try {
-			if (action) events(mc, p, screen, w, h, now);
+			if (action) events(p, screen, w, h, now);
 		} catch (Throwable ignored) {
 			// a lookup this version lacks: skip those effects
 		}
-		if (Compat.hudHidden()) return;
+		if (Game.it().hudHidden()) return;
 
 		if (part("fx.speed")) {
 			float bps = (float) NimbusHud.speed;
-			float goal = screen != null ? 0f : Math.min(1f, (p.isSprinting() && bps > 3.5f ? 0.65f : 0f) + NimbusArt.clamp01((bps - 8f) / 20f));
+			float goal = screen != null ? 0f : Math.min(1f, (p.sprinting && bps > 3.5f ? 0.65f : 0f) + NimbusArt.clamp01((bps - 8f) / 20f));
 			sprint += (goal - sprint) * Math.min(1f, dt * 5f);
 			if (sprint > 0.02f) speedLines(c, w, h, dt, sprint);
 		}
 		if (part("fx.heartbeat")) {
-			float hp = p.getHealth();
+			float hp = p.health;
 			if (hp > 0f && hp <= 6.5f) {
 				float danger = 1f - hp / 7f;
 				float ph = (t * (1.1f + danger * 1.3f)) % 1f;
@@ -776,27 +744,27 @@ public final class CrazyFx {
 		pops(c, w, h, dt);
 	}
 
-	private static void events(Minecraft mc, LocalPlayer p, Screen screen, int w, int h, long now) {
+	private static void events(Me p, Object screen, int w, int h, long now) {
 		if (!welcomed && now - joinedAt > 900_000_000L) {
 			welcomed = true;
 			if (screen == null && now - joinedAt < 8_000_000_000L) party(HUD, w, h, "GAME ON!");
 		}
 
-		float hp = p.getHealth();
-		if (p.isAlive() && lastHealth >= 0f) {
+		float hp = p.health;
+		if (p.alive && lastHealth >= 0f) {
 			float d = lastHealth - hp;
 			if (d >= 0.99f) hurt(w, h, d);
 			else if (d <= -0.99f) heal(w, h, -d);
 		}
 		lastHealth = hp;
 
-		int level = p.experienceLevel;
+		int level = p.level;
 		if (level > lastLevel && lastLevel >= 0) levelUp(w, h, level);
-		else if (level == lastLevel && p.experienceProgress > lastProgress + 0.001f) xp(w, h, p.experienceProgress);
+		else if (level == lastLevel && p.progress > lastProgress + 0.001f) xp(w, h, p.progress);
 		lastLevel = level;
-		lastProgress = p.experienceProgress;
+		lastProgress = p.progress;
 
-		int slot = Compat.selectedSlot(p);
+		int slot = p.slot;
 		if (slot >= 0 && lastSlot >= 0 && slot != lastSlot) slotPop(w, h, slot);
 		lastSlot = slot;
 
@@ -805,8 +773,8 @@ public final class CrazyFx {
 			hit(w, h, now);
 		}
 
-		double vy = p.getDeltaMovement().y;
-		boolean ground = p.onGround();
+		double vy = p.vy;
+		boolean ground = p.ground;
 		if (!ground) minVy = vy > -0.08 ? 0f : Math.min(minVy, (float) vy);
 		else {
 			if (!wasGround && minVy < -0.85f) land(w, h, -minVy);
@@ -816,9 +784,10 @@ public final class CrazyFx {
 
 		if (screen != null) {
 			// chat comes and goes all the time: only real menus count
-			hadScreen = !(screen instanceof ChatScreen);
+			Game.Kind kind = Game.it().kind(screen);
+			hadScreen = kind != Game.Kind.CHAT;
 			// items left in a crafting grid drop back into your inventory when it closes
-			if (screen instanceof AbstractContainerScreen<?>) settleUntil = Math.max(settleUntil, now + 300_000_000L);
+			if (kind == Game.Kind.CONTAINER) settleUntil = Math.max(settleUntil, now + 300_000_000L);
 		} else if (hadScreen) {
 			hadScreen = false;
 			if (part("fx.transitions")) {
@@ -828,28 +797,15 @@ public final class CrazyFx {
 		}
 		if (now - itemsAt > 100_000_000L) {
 			itemsAt = now;
-			Map<Item, ItemStack> names = new HashMap<>();
-			Map<Item, Integer> items = items(p.getInventory(), names);
+			Map<String, Integer> items = Game.it().bag();
 			if (lastItems != null && screen == null && now > settleUntil) {
-				for (Map.Entry<Item, Integer> e : items.entrySet()) {
+				for (Map.Entry<String, Integer> e : items.entrySet()) {
 					int gained = e.getValue() - lastItems.getOrDefault(e.getKey(), 0);
-					if (gained > 0) pickup(w, h, names.get(e.getKey()).getHoverName().getString(), gained);
+					if (gained > 0) pickup(w, h, e.getKey(), gained);
 				}
 			}
 			lastItems = items;
 		}
-	}
-
-	private static Map<Item, Integer> items(Inventory inv, Map<Item, ItemStack> names) {
-		Map<Item, Integer> out = new HashMap<>();
-		int n = Math.min(inv.getContainerSize(), 64);
-		for (int i = 0; i < n; i++) {
-			ItemStack s = inv.getItem(i);
-			if (s.isEmpty()) continue;
-			out.merge(s.getItem(), s.getCount(), Integer::sum);
-			names.putIfAbsent(s.getItem(), s);
-		}
-		return out;
 	}
 
 	private static void hurt(int w, int h, float d) {

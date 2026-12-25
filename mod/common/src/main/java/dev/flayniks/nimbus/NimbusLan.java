@@ -3,16 +3,7 @@ package dev.flayniks.nimbus;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
 import java.util.concurrent.ConcurrentLinkedDeque;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.PauseScreen;
-import net.minecraft.client.gui.screens.Screen;
 
 /**
  * Nimbus LAN, the in-game half: opens your singleplayer world, tells the launcher (which
@@ -25,7 +16,6 @@ public final class NimbusLan {
 
 	/** The launcher's local address for us, when this game was started by Nimbus. */
 	private static final String BRIDGE = System.getProperty("nimbus.bridge");
-	private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
 	static final int ASK_SECONDS = 90;
 
 	record Ask(String id, String name, long at) {
@@ -42,7 +32,7 @@ public final class NimbusLan {
 	private static boolean nWas;
 
 	public static boolean available() {
-		return BRIDGE != null && !BRIDGE.isBlank();
+		return !Net.blank(BRIDGE);
 	}
 
 	public static boolean hosting() {
@@ -52,18 +42,18 @@ public final class NimbusLan {
 	/** The pause menu's "Open to Nimbus LAN". */
 	public static void open() {
 		if (!available() || hosting) return;
-		int port = Compat.publishLan();
+		int port = Game.it().publishLan();
 		if (port <= 0) {
 			notice("Couldn't open your world to Nimbus LAN", 6000);
 			return;
 		}
 		JsonObject body = new JsonObject();
 		body.addProperty("port", port);
-		body.addProperty("world", Compat.worldName());
+		body.addProperty("world", Game.it().worldName());
 		body.addProperty("mc", System.getProperty("nimbus.mc", ""));
 		body.addProperty("loader", System.getProperty("nimbus.loader", ""));
 		post("host", body);
-		hostedServer = Minecraft.getInstance().getSingleplayerServer();
+		hostedServer = Game.it().ownServer();
 		hosting = true;
 		notice("Your world is on Nimbus LAN", 8000);
 		startPoller();
@@ -82,8 +72,7 @@ public final class NimbusLan {
 		poller = new Thread(() -> {
 			while (hosting) {
 				try {
-					HttpResponse<String> r = HTTP.send(HttpRequest.newBuilder(URI.create(BRIDGE + "/events")).timeout(Duration.ofSeconds(3)).GET().build(), HttpResponse.BodyHandlers.ofString());
-					JsonArray events = JsonParser.parseString(r.body()).getAsJsonObject().getAsJsonArray("events");
+					JsonArray events = Net.json(Net.get(BRIDGE + "/events", 3000).text()).getAsJsonObject().getAsJsonArray("events");
 					for (JsonElement e : events) handle(e.getAsJsonObject());
 				} catch (Throwable ignored) {
 					// launcher busy or gone: try again
@@ -126,9 +115,14 @@ public final class NimbusLan {
 
 	static void post(String action, JsonObject body) {
 		if (!available()) return;
-		HttpRequest req = HttpRequest.newBuilder(URI.create(BRIDGE + "/" + action)).timeout(Duration.ofSeconds(3))
-			.POST(HttpRequest.BodyPublishers.ofString(body.toString())).header("content-type", "application/json").build();
-		HTTP.sendAsync(req, HttpResponse.BodyHandlers.discarding());
+		String json = body.toString();
+		Net.POOL.execute(() -> {
+			try {
+				Net.post(BRIDGE + "/" + action, json, 3000);
+			} catch (java.io.IOException ignored) {
+				// the launcher is gone
+			}
+		});
 	}
 
 	static void notice(String text, long ms) {
@@ -144,7 +138,7 @@ public final class NimbusLan {
 	public static void watch() {
 		if (!hosting) return;
 		try {
-			Object now = Minecraft.getInstance().getSingleplayerServer();
+			Object now = Game.it().ownServer();
 			if (now == null || now != hostedServer) stop();
 		} catch (Throwable ignored) {
 			// leave it
@@ -157,10 +151,10 @@ public final class NimbusLan {
 		long now = System.currentTimeMillis();
 		ASKS.removeIf((a) -> now - a.at > ASK_SECONDS * 1000L);
 		Ask ask = ASKS.peekFirst();
-		Screen open = Compat.screen();
-		boolean free = open == null || open instanceof PauseScreen;
-		boolean y = free && ask != null && Compat.keyDown(Compat.KEY_Y);
-		boolean n = free && ask != null && Compat.keyDown(Compat.KEY_N);
+		Object open = Game.it().screen();
+		boolean free = open == null || Game.it().kind(open) == Game.Kind.PAUSE;
+		boolean y = free && ask != null && Game.it().keyDown(Game.KEY_Y);
+		boolean n = free && ask != null && Game.it().keyDown(Game.KEY_N);
 		if (ask != null && y && !yWas) decide(ask, true);
 		else if (ask != null && n && !nWas) decide(ask, false);
 		yWas = y;
@@ -183,18 +177,21 @@ public final class NimbusLan {
 		} else {
 			return;
 		}
-		int w = Math.max(c.textWidth(title), line == null ? 0 : c.textWidth(line)) + 44;
+		int w = Math.max(c.textWidth(title), line == null ? 0 : c.textWidth(line)) + 40;
 		int h = line == null ? 24 : 34;
 		// in the pause menu, stay clear of the Nimbus buttons down the left side
-		int minX = Compat.screen() != null ? 110 : 4;
+		int minX = Game.it().screen() != null ? 118 : 4;
 		int x = Math.max(minX, (c.width() - w) / 2);
 		if (x + w > c.width() - 4) x = Math.max(4, c.width() - 4 - w);
 		int y = 8;
-		float pulse = ask != null ? 0.5f + 0.5f * (float) Math.sin(now / 180.0) : 0f;
-		c.rect(x - 1, y - 1, x + w + 1, y + h + 1, NimbusArt.argb(NimbusArt.mix(0x7C5CFF, 0xF472B6, pulse), 0.9f));
-		c.rect(x, y, x + w, y + h, 0xF0120E26);
-		NimbusArt.logo(c, x + 16, y + h / 2, 5, 1, now / 1000f, 1f, true);
-		c.text(title, x + 32, y + (line == null ? 8 : 6), 0xFFFFFFFF, true);
-		if (line != null) c.text(line, x + 32, y + 19, 0xFFC4B5FD, false);
+		Ui.window(c, x, y, x + w, y + h);
+		if (ask != null) {
+			// the time left to answer, running out along the bottom
+			float left = 1f - (now - ask.at) / (ASK_SECONDS * 1000f);
+			c.rect(x + 2, y + h - 4, x + 2 + Math.round((w - 4) * left), y + h - 2, Ui.A1);
+		}
+		NimbusArt.block(c, x + 8, y + (h - 18) / 2, 18);
+		c.text(title, x + 33, y + (line == null ? 8 : 7), Ui.TEXT, true);
+		if (line != null) c.text(line, x + 33, y + 18, Ui.TEXT_2, false);
 	}
 }

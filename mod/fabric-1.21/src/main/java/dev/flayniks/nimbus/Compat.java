@@ -1,11 +1,14 @@
 package dev.flayniks.nimbus;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
+import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -25,12 +28,6 @@ import org.lwjgl.glfw.GLFW;
 
 /** The few calls that differ between Minecraft versions, for 1.20–1.21.x. */
 public final class Compat {
-	public static final int KEY_RIGHT_SHIFT = GLFW.GLFW_KEY_RIGHT_SHIFT;
-	public static final int KEY_C = GLFW.GLFW_KEY_C;
-	public static final int KEY_Y = GLFW.GLFW_KEY_Y;
-	public static final int KEY_N = GLFW.GLFW_KEY_N;
-	public static final int KEY_G = GLFW.GLFW_KEY_G;
-
 	private Compat() {
 	}
 
@@ -61,7 +58,8 @@ public final class Compat {
 		}
 	}
 
-	public static boolean mouseDown() {
+	/** Is the left button held right now? (The game itself only keeps track while no screen is open.) */
+	public static boolean mouseHeld() {
 		try {
 			return GLFW.glfwGetMouseButton(Minecraft.getInstance().getWindow().getWindow(), GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
 		} catch (Throwable t) {
@@ -81,29 +79,32 @@ public final class Compat {
 		return Minecraft.getInstance().level.getDayTime();
 	}
 
-	/** Fast / Fancy / Fabulous (gone in 1.21.11, where callers see it as unavailable). */
-	public static OptionInstance<?> graphics(Options options) {
-		return options.graphicsMode();
+	/** Fast / Fancy / Fabulous; 1.21.11 has a graphics preset instead (the same first three, plus Custom). */
+	public static OptionInstance<?> graphics(Options options) throws ReflectiveOperationException {
+		try {
+			return options.graphicsMode();
+		} catch (NoSuchMethodError e) {
+			if (graphicsPreset == null) graphicsPreset = named(Options.class, "method_75329", "graphicsPreset");
+			return (OptionInstance<?>) graphicsPreset.invoke(options);
+		}
+	}
+
+	private static Method graphicsPreset;
+
+	/** A public method without arguments, by whichever of its names this game uses. */
+	private static Method named(Class<?> c, String... names) throws NoSuchMethodException {
+		for (String n : names) {
+			try {
+				return c.getMethod(n);
+			} catch (NoSuchMethodException ignored) {
+				// the next name
+			}
+		}
+		throw new NoSuchMethodException(names[0]);
 	}
 
 	public static void setScreen(Screen screen) {
 		Minecraft.getInstance().setScreen(screen);
-	}
-
-	public static Screen features(Screen parent) {
-		return new FeaturesScreen(parent);
-	}
-
-	public static Screen hudEditor(Screen parent) {
-		return new HudEditor(parent);
-	}
-
-	public static Screen texts(Screen parent) {
-		return new TextsScreen(parent);
-	}
-
-	public static Screen powers(Screen parent) {
-		return new PowersScreen(parent);
 	}
 
 	// ---------------------------------------------------------------- pictures (menu background)
@@ -115,18 +116,22 @@ public final class Compat {
 	}
 
 	/** Turns a PNG into a texture Minecraft can draw; returns its id. */
-	public static Object makeTexture(byte[] png, String name) throws IOException, ReflectiveOperationException {
+	public static Object makeTexture(byte[] png, String name) throws IOException {
 		NativeImage image = NativeImage.read(new ByteArrayInputStream(png));
 		ResourceLocation id = ResourceLocation.tryBuild("nimbus", name);
 		AbstractTexture texture = null;
 		for (Constructor<?> k : DynamicTexture.class.getConstructors()) {
 			Class<?>[] p = k.getParameterTypes();
 			// (NativeImage) up to 1.21.4, (Supplier<String> label, NativeImage) from 1.21.5
-			if (p.length == 1 && p[0] == NativeImage.class) texture = (AbstractTexture) k.newInstance(image);
-			else if (p.length == 2 && p[0] == Supplier.class && p[1] == NativeImage.class) texture = (AbstractTexture) k.newInstance((Supplier<String>) () -> "Nimbus menu background", image);
+			try {
+				if (p.length == 1 && p[0] == NativeImage.class) texture = (AbstractTexture) k.newInstance(image);
+				else if (p.length == 2 && p[0] == Supplier.class && p[1] == NativeImage.class) texture = (AbstractTexture) k.newInstance((Supplier<String>) () -> "nimbus " + name, image);
+			} catch (ReflectiveOperationException e) {
+				throw new IOException("no way to make a texture", e);
+			}
 			if (texture != null) break;
 		}
-		if (texture == null) throw new NoSuchMethodException("DynamicTexture");
+		if (texture == null) throw new IOException("no way to make a texture");
 		Minecraft.getInstance().getTextureManager().register(id, texture);
 		return id;
 	}
@@ -139,15 +144,25 @@ public final class Compat {
 	private static int blitKind;
 	private static Function<ResourceLocation, Object> guiTextured;
 
-	/** Draws a whole texture over the screen, w x h in GUI units. */
-	public static void blitFull(Object graphics, Object id, int w, int h, int texW, int texH) {
+	/** Pretended to be every texture's size, so that whole numbers can name any part of one. */
+	private static final int UNIT = 1 << 20;
+
+	/** Part of a texture (u and v from 0 to 1) over [x, x+w) x [y, y+h). */
+	public static void blit(Object graphics, Object id, int x, int y, int w, int h, float u0, float v0, float u1, float v1) {
 		try {
 			if (blit == null) findBlit();
 			ResourceLocation tex = (ResourceLocation) id;
+			int uw = Math.round((u1 - u0) * UNIT);
+			int vh = Math.round((v1 - v0) * UNIT);
 			switch (blitKind) {
-				case 3 -> blit.invoke(graphics, tex, 0, 0, w, h, 0f, 1f, 0f, 1f);
-				case 2 -> blit.invoke(graphics, guiTextured, tex, 0, 0, 0f, 0f, w, h, texW, texH, texW, texH);
-				default -> blit.invoke(graphics, tex, 0, 0, w, h, 0f, 0f, texW, texH, texW, texH);
+				case 3 -> blit.invoke(graphics, tex, x, y, x + w, y + h, u0, u1, v0, v1);
+				case 2 -> blit.invoke(graphics, guiTextured, tex, x, y, u0 * UNIT, v0 * UNIT, w, h, uw, vh, UNIT, UNIT);
+				default -> {
+					// pictures drawn this way are only see-through when told so
+					RenderSystem.enableBlend();
+					RenderSystem.defaultBlendFunc();
+					blit.invoke(graphics, tex, x, y, w, h, u0 * UNIT, v0 * UNIT, uw, vh, UNIT, UNIT);
+				}
 			}
 		} catch (ReflectiveOperationException e) {
 			throw new IllegalStateException(e);
@@ -212,6 +227,11 @@ public final class Compat {
 			// no dialog on this system
 		}
 		done.accept(path);
+	}
+
+	/** The same for skins, several at once. */
+	public static void pickSkins(Consumer<List<Path>> done, Runnable fallback) {
+		FilePicker.pick(done, fallback);
 	}
 
 	// ---------------------------------------------------------------- player models
@@ -412,10 +432,6 @@ public final class Compat {
 	}
 
 	// ---------------------------------------------------------------- Nimbus LAN
-
-	public static boolean inSingleplayer() {
-		return Minecraft.getInstance().getSingleplayerServer() != null;
-	}
 
 	public static String worldName() {
 		try {

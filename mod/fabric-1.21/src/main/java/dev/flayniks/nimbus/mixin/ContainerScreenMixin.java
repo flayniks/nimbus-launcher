@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** The Nimbus badge in the top-left corner while your inventory is open. */
+/** The Nimbus badge in the bottom-left corner while your inventory is open. */
 @Mixin(AbstractContainerScreen.class)
 public abstract class ContainerScreenMixin {
 	@Unique private long nimbus$opened = -1L;
@@ -25,6 +25,6 @@ public abstract class ContainerScreenMixin {
 		if (!NimbusConfig.on("inventory.watermark", true)) return;
 		long now = System.nanoTime() / 1_000_000L;
 		if (nimbus$opened < 0) nimbus$opened = now;
-		NimbusArt.badgeAt(new GuiCanvas(graphics), 6, 6, now - nimbus$opened);
+		NimbusArt.watermark(new GuiCanvas(graphics), now - nimbus$opened);
 	}
 }

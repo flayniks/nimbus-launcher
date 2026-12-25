@@ -1,7 +1,7 @@
 package dev.flayniks.nimbus;
 
 /**
- * The only drawing call Nimbus needs: a filled rectangle in GUI units.
+ * The few drawing calls Nimbus needs, in GUI units: filled rectangles, text and pictures.
  * Each Minecraft version wraps its own GUI class in one of these, so the
  * art itself never touches version-specific APIs.
  */
@@ -23,6 +23,21 @@ public interface Canvas {
 
 	/** A player model's picture (assets/nimbus/textures/models/<name>.png) over [x, x+w) x [y, y+h). */
 	default void picture(String name, int x, int y, int w, int h) {
+	}
+
+	/** Part of a texture (made by Game.makeTexture) over [x, x+w) x [y, y+h); u and v run 0 to 1 across it. */
+	default void image(Object id, int x, int y, int w, int h, float u0, float v0, float u1, float v1) {
+	}
+
+	default void image(Object id, int x, int y, int w, int h) {
+		image(id, x, y, w, h, 0f, 0f, 1f, 1f);
+	}
+
+	/** Until unclip(), only what's inside this box shows (not moved by push). */
+	default void clip(int x1, int y1, int x2, int y2) {
+	}
+
+	default void unclip() {
 	}
 
 	/** Moves the origin to (x, y) and scales everything drawn until pop(). */

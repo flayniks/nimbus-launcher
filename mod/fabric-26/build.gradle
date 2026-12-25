@@ -16,6 +16,7 @@ sourceSets {
 sourceSets.main {
 	compileClasspath += sourceSets.stubs.output
 	java.srcDirs += '../common/src/main/java'
+	java.srcDirs += '../modern/src/main/java'
 	resources.srcDirs += '../common/src/main/resources'
 }
 

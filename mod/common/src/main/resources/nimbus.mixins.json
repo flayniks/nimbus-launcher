@@ -3,7 +3,7 @@
   "minVersion": "0.8",
   "package": "dev.flayniks.nimbus.mixin",
   "compatibilityLevel": "${compat}",
-  "client": [${extra}"LoadingOverlayMixin", "TitleScreenMixin", "PauseScreenMixin", "OptionAccess", "HudMixin", "ContainerScreenMixin",
+  "client": [${extra}"LoadingOverlayMixin", "TitleScreenMixin", "PauseScreenMixin", "OptionAccess", "WidgetAccess", "HudMixin", "ContainerScreenMixin",
     "PanoramaMixin", "ScreenFxMixin", "GameModeMixin", "TickMixin", "BadgeMixin", "TabBadgeMixin", "PingMixin", "LevelRendererMixin",
     "ModelPartsMixin", "PlayerRendererMixin", "LivingEntityRendererMixin", "InventoryScreenMixin"],
   "injectors": { "defaultRequire": 0 }

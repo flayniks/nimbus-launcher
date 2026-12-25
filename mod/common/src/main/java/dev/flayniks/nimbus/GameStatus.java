@@ -1,8 +1,6 @@
 package dev.flayniks.nimbus;
 
 import com.google.gson.JsonObject;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ServerData;
 
 /**
  * Tells the launcher where you are (the menus, a singleplayer world, which server) over the
@@ -25,17 +23,17 @@ public final class GameStatus {
 		checkedAt = now;
 		JsonObject o = new JsonObject();
 		try {
-			Minecraft mc = Minecraft.getInstance();
-			if (mc.level == null) {
+			Game game = Game.it();
+			if (game.world() == null) {
 				o.addProperty("where", "menu");
-			} else if (mc.getSingleplayerServer() != null) {
+			} else if (game.ownServer() != null) {
 				o.addProperty("where", "singleplayer");
-				o.addProperty("world", Compat.worldName());
+				o.addProperty("world", game.worldName());
 				o.addProperty("lan", NimbusLan.hosting());
 			} else {
 				o.addProperty("where", "multiplayer");
-				ServerData d = mc.getCurrentServer();
-				if (d != null && d.ip != null) o.addProperty("server", d.ip);
+				String ip = game.server();
+				if (ip != null) o.addProperty("server", ip);
 			}
 		} catch (Throwable t) {
 			return;

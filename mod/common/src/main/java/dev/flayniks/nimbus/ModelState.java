@@ -1,11 +1,5 @@
 package dev.flayniks.nimbus;
 
-import java.util.EnumSet;
-import java.util.Set;
-import net.minecraft.client.Minecraft;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.player.PlayerModelPart;
-
 /**
  * Your player model's powers: its form, its face and its power (on or off), switched in the
  * Powers menu (G). Everyone else sees them through the seven skin-layer switches (jacket, sleeves,
@@ -107,8 +101,8 @@ public final class ModelState {
 	}
 
 	/** Another player's model state, from their skin-layer switches. */
-	static CosmeticModel.State of(Player p, CosmeticModel.Model m) {
-		int[] st = decode(Compat.modelParts(p), m);
+	static CosmeticModel.State of(Object p, CosmeticModel.Model m) {
+		int[] st = decode(Game.it().skinLayers(p), m);
 		CosmeticModel.State s = new CosmeticModel.State();
 		s.form = st[0];
 		s.face = st[1];
@@ -117,18 +111,14 @@ public final class ModelState {
 	}
 
 	/**
-	 * What the game sends as your skin layers: your settings, or while you wear a model with powers,
-	 * its state (Options' mixin calls this when it builds the packet).
+	 * What the game sends as your skin layers, as bits: your settings (`real`), or while you wear a
+	 * model with powers, its state (asked for when the game builds the packet).
 	 */
-	public static Set<PlayerModelPart> parts(Set<PlayerModelPart> real) {
+	public static int layers(int real) {
 		try {
 			CosmeticModel.Item it = worn();
 			sync(it);
-			if (it == null || !it.model.powers()) return real;
-			int bits = encode();
-			Set<PlayerModelPart> out = EnumSet.noneOf(PlayerModelPart.class);
-			for (PlayerModelPart part : PlayerModelPart.values()) if ((bits & part.getMask()) != 0) out.add(part);
-			return out;
+			return it == null || !it.model.powers() ? real : encode();
 		} catch (Throwable t) {
 			return real;
 		}
@@ -147,11 +137,11 @@ public final class ModelState {
 			if (!pending) return;
 			long now = System.currentTimeMillis();
 			if (now - lastSent < 250) return;
-			Minecraft mc = Minecraft.getInstance();
-			if (mc.player == null || mc.getConnection() == null) return;
+			Game game = Game.it();
+			if (game.self() == null || game.connection() == null) return;
 			pending = false;
 			lastSent = now;
-			mc.execute(() -> mc.options.broadcastOptions());
+			game.later(game::sendSkinLayers);
 		} catch (Throwable ignored) {
 			// not in a world yet
 		}

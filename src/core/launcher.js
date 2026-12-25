@@ -81,6 +81,18 @@ const DEFAULT_SETTINGS = {
 };
 
 // 2.0 looks different: anyone still on the old defaults moves along, a choice someone made stays
+/** The accents to pick from (the same as in src/renderer/js/pages/settings.js), for the game. */
+const ACCENTS = {
+  grass: ['4ca93a', '8ddb6c'], violet: ['7c5cff', 'c084fc'], sky: ['3578dd', '6fb4ff'], emerald: ['10a674', '5eead4'],
+  rose: ['dd3b55', 'ff8f7a'], amber: ['cf8412', 'ffd15c'], mono: ['7f858f', 'e8eaee'],
+};
+
+/** "4ca93a,8ddb6c": the picked accent's two colours, or null for something odd in the settings. */
+function accentOf(settings) {
+  const pair = settings.accent === 'custom' ? [settings.customA1, settings.customA2].map((c) => String(c).replace(/^#/, '').toLowerCase()) : ACCENTS[settings.accent];
+  return pair && pair.every((c) => /^[0-9a-f]{6}$/.test(c)) ? pair.join(',') : null;
+}
+
 const OLD_LOOK = { accent: 'violet', theme: 'midnight', customA1: '#7c5cff', customA2: '#c084fc', background: 'aurora', glass: true, cardStyle: 'glass', radius: 'rounded', sidebarLabels: false };
 
 function migrateLook(saved) {
@@ -347,7 +359,7 @@ class Launcher extends EventEmitter {
       const extraJvm = boost.launchJvmFlags({ instance: inst, javaMajor: prep.java.major, modCount });
       // Nimbus Core's in-game Skins & Capes menu shares the launcher's wardrobe
       extraJvm.push(`-Dnimbus.wardrobe=${this.wardrobe.dir}`);
-      // one Nimbus Features setup for every instance, and the animation choices from Settings
+      // one Nimbus Menu setup for every instance, and the animation choices from Settings
       extraJvm.push(`-Dnimbus.features=${this.paths.features}`);
       extraJvm.push(`-Dnimbus.menu.image=${this.paths.menuImage}`);
       const st = this.settings;
@@ -361,6 +373,10 @@ class Launcher extends EventEmitter {
         speed: { relaxed: 0.6, normal: 1, snappy: 1.6 }[st.gameAnimSpeed] || 1,
       };
       for (const [k, v] of Object.entries(anim)) extraJvm.push(`-Dnimbus.anim.${k}=${v}`);
+      // the in-game menus wear the launcher's colour and landscape
+      const accent = accentOf(st);
+      if (accent) extraJvm.push(`-Dnimbus.accent=${accent}`);
+      if (/^[a-z]+$/.test(st.homeScene || '') && st.homeScene !== 'auto') extraJvm.push(`-Dnimbus.scene=${st.homeScene}`);
       // Nimbus LAN: Nimbus Core talks to the launcher through this local address
       if (this.bridgeUrl) extraJvm.push(`-Dnimbus.bridge=${this.bridgeUrl}`, `-Dnimbus.mc=${inst.mcVersion}`, `-Dnimbus.loader=${inst.loader}`);
       // cosmetics: yours from this file, everyone else's from the friends service
@@ -850,4 +866,4 @@ class Launcher extends EventEmitter {
   }
 }
 
-module.exports = { Launcher, DEFAULT_SETTINGS };
+module.exports = { Launcher, DEFAULT_SETTINGS, ACCENTS, accentOf };

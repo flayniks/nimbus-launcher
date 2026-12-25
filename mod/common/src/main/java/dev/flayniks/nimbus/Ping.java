@@ -2,8 +2,6 @@ package dev.flayniks.nimbus;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import net.minecraft.client.Minecraft;
-import net.minecraft.network.protocol.ping.ServerboundPingRequestPacket;
 
 /**
  * Your real ping. Vanilla only updates your latency in the tab list every 30 seconds, and many
@@ -11,7 +9,7 @@ import net.minecraft.network.protocol.ping.ServerboundPingRequestPacket;
  * server itself (F3's network chart does), so this sends one of those pings every two seconds
  * and times the answer. On 1.20 and 1.20.1 the box falls back to the tab list.
  */
-final class Ping {
+public final class Ping {
 	private Ping() {
 	}
 
@@ -24,30 +22,30 @@ final class Ping {
 	private static Field timeField;
 
 	/** Every frame while the Ping box is on: sends a ping now and then. */
-	static void tick(Minecraft mc) {
+	static void tick() {
 		if (!works) return;
-		long now = Compat.millis();
+		long now = Game.it().millis();
 		if (now - sentAt < 2000) return;
 		sentAt = now;
 		try {
-			var c = mc.getConnection();
+			Object c = Game.it().connection();
 			if (c != connection) {
 				// another server (or none): forget the old number
 				connection = c;
 				rtt = -1;
 			}
-			if (c != null) c.send(new ServerboundPingRequestPacket(now));
+			if (c != null && !Game.it().sendPing(now)) works = false; // 1.20.1 and older: no in-game ping
 		} catch (Throwable t) {
-			works = false; // 1.20.1 and older: no in-game ping
+			works = false;
 		}
 	}
 
 	/** The server's answer, from PingMixin (on the network thread, then again on the game thread). */
-	static void pong(Object packet) {
+	public static void pong(Object packet) {
 		long sent = time(packet);
 		if (sent == Long.MIN_VALUE || sent == lastEcho) return;
 		lastEcho = sent;
-		long d = Compat.millis() - sent;
+		long d = Game.it().millis() - sent;
 		if (d < 0 || d > 60_000) return;
 		rtt = rtt < 0 ? (int) d : Math.round(rtt * 0.4f + d * 0.6f);
 		measuredAt = System.currentTimeMillis();

@@ -6,6 +6,8 @@ import com.mojang.blaze3d.platform.NativeImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.lang.reflect.Method;
+import java.nio.file.Path;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.lwjgl.PointerBuffer;
@@ -24,11 +26,6 @@ import net.minecraft.client.gui.screens.Screen;
  * GLFW numbers; 26.3 moved to SDL, whose numbers differ, so they are translated.
  */
 public final class Compat {
-	public static final int KEY_RIGHT_SHIFT = 344;
-	public static final int KEY_C = 67;
-	public static final int KEY_Y = 89;
-	public static final int KEY_N = 78;
-	public static final int KEY_G = 71;
 
 	private static Method legacyIsKeyDown;
 	private static boolean sdl = true;
@@ -121,6 +118,14 @@ public final class Compat {
 		}
 	}
 
+	/** Is the left button held right now, in a menu too? */
+	public static boolean mouseHeld() {
+		return pageHeld;
+	}
+
+	/** Kept by the page on screen, from its own mouse events. */
+	static boolean pageHeld;
+
 	private static int leftButton = -1;
 
 	/**
@@ -191,24 +196,18 @@ public final class Compat {
 		}
 	}
 
+	/** 26.2 moved setScreen from Minecraft to its Gui. */
 	public static void setScreen(Screen screen) {
-		SkinsScreen.setScreen(screen);
-	}
-
-	public static Screen features(Screen parent) {
-		return new FeaturesScreen(parent);
-	}
-
-	public static Screen hudEditor(Screen parent) {
-		return new HudEditor(parent);
-	}
-
-	public static Screen texts(Screen parent) {
-		return new TextsScreen(parent);
-	}
-
-	public static Screen powers(Screen parent) {
-		return new PowersScreen(parent);
+		Minecraft mc = Minecraft.getInstance();
+		try {
+			mc.gui.setScreen(screen);
+		} catch (NoSuchMethodError e) {
+			try {
+				Minecraft.class.getMethod("setScreen", Screen.class).invoke(mc, screen);
+			} catch (ReflectiveOperationException ex) {
+				throw new IllegalStateException("Could not open the screen", ex);
+			}
+		}
 	}
 
 	private static java.lang.reflect.Field swingState;
@@ -289,14 +288,9 @@ public final class Compat {
 		Minecraft.getInstance().getTextureManager().release((Identifier) id);
 	}
 
-	/** Draws a whole texture over the screen, w x h in GUI units. */
-	/** A whole texture over [x, x+w) x [y, y+h). */
-	public static void blit(Object graphics, Object id, int x, int y, int w, int h) {
-		((GuiGraphicsExtractor) graphics).blit((Identifier) id, x, y, x + w, y + h, 0f, 1f, 0f, 1f);
-	}
-
-	public static void blitFull(Object graphics, Object id, int w, int h, int texW, int texH) {
-		((GuiGraphicsExtractor) graphics).blit((Identifier) id, 0, 0, w, h, 0f, 1f, 0f, 1f);
+	/** Part of a texture (u and v from 0 to 1) over [x, x+w) x [y, y+h). */
+	public static void blit(Object graphics, Object id, int x, int y, int w, int h, float u0, float v0, float u1, float v1) {
+		((GuiGraphicsExtractor) graphics).blit((Identifier) id, x, y, x + w, y + h, u0, u1, v0, v1);
 	}
 
 	/**
@@ -304,6 +298,17 @@ public final class Compat {
 	 * ship LWJGL's tinyfd; 26.3 runs on SDL, which has its own (asynchronous) dialog.
 	 */
 	public static void pickPng(Consumer<String> done) {
+		if (!pick("Choose a background picture", done)) done.accept(null);
+	}
+
+	/** The same for a skin; `fallback` when there's no such window here. */
+	public static void pickSkins(Consumer<List<Path>> done, Runnable fallback) {
+		if (pick("Add a skin to your Nimbus wardrobe", (p) -> done.accept(p == null ? List.of() : List.of(Path.of(p))))) return;
+		done.accept(List.of());
+		fallback.run();
+	}
+
+	private static boolean pick(String title, Consumer<String> done) {
 		try {
 			Class<?> tinyfd = Class.forName("org.lwjgl.util.tinyfd.TinyFileDialogs");
 			Method open = tinyfd.getMethod("tinyfd_openFileDialog", CharSequence.class, CharSequence.class, PointerBuffer.class, CharSequence.class, boolean.class);
@@ -312,20 +317,20 @@ public final class Compat {
 				PointerBuffer filters = stack.mallocPointer(1);
 				filters.put(stack.UTF8("*.png"));
 				filters.flip();
-				path = (String) open.invoke(null, "Choose a background picture", null, filters, "PNG pictures", false);
+				path = (String) open.invoke(null, title, null, filters, "PNG pictures", false);
 			}
 			done.accept(path);
-			return;
+			return true;
 		} catch (ClassNotFoundException e) {
 			// SDL below
 		} catch (Throwable e) {
-			done.accept(null);
-			return;
+			return false;
 		}
 		try {
 			SdlPicker.open(done);
+			return true;
 		} catch (Throwable e) {
-			done.accept(null);
+			return false;
 		}
 	}
 
@@ -337,10 +342,6 @@ public final class Compat {
 	}
 
 	// ---------------------------------------------------------------- Nimbus LAN
-
-	public static boolean inSingleplayer() {
-		return Minecraft.getInstance().getSingleplayerServer() != null;
-	}
 
 	public static String worldName() {
 		try {

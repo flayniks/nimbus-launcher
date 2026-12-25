@@ -126,7 +126,7 @@ final class CustomTexts {
 	}
 
 	private static int builtFor = -1;
-	private static List<NimbusHud.Module> modules = List.of();
+	private static List<NimbusHud.Module> modules = new ArrayList<>();
 
 	/** A module for each of your texts, made again when they change. */
 	static List<NimbusHud.Module> modules() {

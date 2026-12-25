@@ -3,10 +3,10 @@ package dev.flayniks.nimbus;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import net.minecraft.client.Minecraft;
+import java.nio.file.Paths;
 
 /**
- * What's behind the title screen and the menus: Minecraft's panorama, the Nimbus glow, or
+ * What's behind the title screen and the menus: Minecraft's panorama, the Nimbus landscape, or
  * a picture of your own. The picture is fitted to the window on a background thread, then
  * handed to Minecraft as a texture; it is redone when the window changes size or the file
  * changes.
@@ -29,8 +29,8 @@ public final class MenuBackground {
 	/** The picture file: the launcher passes its own, otherwise one in the config folder. */
 	static Path file() {
 		String p = System.getProperty("nimbus.menu.image");
-		if (p != null && !p.isBlank()) return Path.of(p);
-		return Minecraft.getInstance().gameDirectory.toPath().resolve("config").resolve("nimbus-background.png");
+		if (!Net.blank(p)) return Paths.get(p);
+		return Game.it().dir().resolve("config").resolve("nimbus-background.png");
 	}
 
 	static int mode() {
@@ -38,22 +38,22 @@ public final class MenuBackground {
 	}
 
 	/** Paints the background; false means leave it to Minecraft's panorama. */
-	public static boolean draw(Canvas c, Object graphics) {
+	public static boolean draw(Canvas c) {
 		int mode = mode();
 		if (mode == 0) return false;
 		long now = System.currentTimeMillis();
 		if (shown < 0) shown = now;
 		try {
-			if (mode == 2 && picture(c, graphics)) return true;
+			if (mode == 2 && picture(c)) return true;
 		} catch (Throwable t) {
-			// a texture call this version doesn't have: the Nimbus glow instead
+			// a texture call this version doesn't have: the Nimbus landscape instead
 			failedStamp = texStamp;
 		}
 		NimbusArt.menuBackdrop(c, now - shown, true);
 		return true;
 	}
 
-	private static boolean picture(Canvas c, Object graphics) {
+	private static boolean picture(Canvas c) {
 		Path f = file();
 		long stamp;
 		try {
@@ -62,13 +62,13 @@ public final class MenuBackground {
 			stamp = 0;
 		}
 		if (stamp == 0) return false;
-		int[] fb = Compat.framebuffer();
+		int[] fb = Game.it().framebuffer();
 		int w = Math.max(1, Math.min(fb[0], 3840));
 		int h = Math.max(1, Math.min(fb[1], 2160));
 		boolean fresh = texture != null && texStamp == stamp && texW == w && texH == h;
 		if (!fresh && !loading && failedStamp != stamp) load(f, stamp, w, h);
 		if (texture == null) return false;
-		Compat.blitFull(graphics, texture, c.width(), c.height(), texW, texH);
+		c.image(texture, 0, 0, c.width(), c.height());
 		return true;
 	}
 
@@ -77,14 +77,14 @@ public final class MenuBackground {
 		Thread t = new Thread(() -> {
 			try {
 				byte[] png = Picture.coverPng(Png.read(Files.readAllBytes(f)), w, h);
-				Minecraft.getInstance().execute(() -> {
+				Game.it().later(() -> {
 					try {
 						Object old = texture;
-						texture = Compat.makeTexture(png, "menu_background_" + (++serial));
+						texture = Game.it().makeTexture(png, "menu_background_" + (++serial));
 						texW = w;
 						texH = h;
 						texStamp = stamp;
-						if (old != null) Compat.releaseTexture(old);
+						if (old != null) Game.it().releaseTexture(old);
 					} catch (Throwable e) {
 						failedStamp = stamp;
 					} finally {
@@ -102,13 +102,13 @@ public final class MenuBackground {
 
 	/** Opens a file picker for a PNG and makes it the menu background. */
 	static void choose() {
-		Compat.pickPng(MenuBackground::use);
+		Game.it().pickPng(MenuBackground::use);
 	}
 
 	private static void use(String path) {
-		if (path == null || path.isBlank()) return;
+		if (Net.blank(path)) return;
 		try {
-			byte[] data = Files.readAllBytes(Path.of(path));
+			byte[] data = Files.readAllBytes(Paths.get(path));
 			Png.read(data); // refuse anything we can't show
 			Path target = file();
 			if (target.getParent() != null) Files.createDirectories(target.getParent());

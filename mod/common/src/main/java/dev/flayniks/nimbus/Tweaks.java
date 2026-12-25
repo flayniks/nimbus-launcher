@@ -1,7 +1,5 @@
 package dev.flayniks.nimbus;
 
-import net.minecraft.client.Minecraft;
-
 /**
  * Nimbus' gameplay tweaks that need a little work every frame: zoom, fullbright and
  * the background FPS limit. Zoom and fullbright bend vanilla options past their normal
@@ -20,24 +18,24 @@ final class Tweaks {
 	private static boolean brightened;
 	private static long lastFrame = System.nanoTime();
 
-	static void frame(Minecraft mc) {
+	static void frame() {
 		long now = System.nanoTime();
 		float dt = Math.min(0.1f, (now - lastFrame) / 1e9f);
 		lastFrame = now;
-		zoom(mc, dt);
+		zoom(dt);
 		fullbright();
-		limitBackgroundFps(mc);
+		limitBackgroundFps();
 	}
 
 	// ---------------------------------------------------------------- zoom
 
-	private static void zoom(Minecraft mc, float dt) {
-		boolean wanted = NimbusConfig.on("zoom", true) && Compat.screen() == null && mc.player != null && Compat.keyDown(Compat.KEY_C);
+	private static void zoom(float dt) {
+		boolean wanted = NimbusConfig.on("zoom", true) && Game.it().screen() == null && Game.it().self() != null && Game.it().keyDown(Game.KEY_C);
 		float target = wanted ? ZOOM_LEVELS[Math.floorMod(NimbusConfig.value("zoom.level", 2), ZOOM_LEVELS.length)] : 1f;
 		if (zoom == 1f && target == 1f) return;
 		if (fovBefore == null) {
-			Object fov = Opts.get((o) -> o.fov());
-			Object sens = Opts.get((o) -> o.sensitivity());
+			Object fov = Game.it().option(Game.Opt.FOV);
+			Object sens = Game.it().option(Game.Opt.SENSITIVITY);
 			if (!(fov instanceof Integer f) || !(sens instanceof Double s)) return;
 			fovBefore = f;
 			sensitivityBefore = s;
@@ -48,31 +46,31 @@ final class Tweaks {
 		if (zoom <= 1.001f && target == 1f) {
 			// fully zoomed out: put the player's own settings back
 			zoom = 1f;
-			Opts.setRaw((o) -> o.fov(), fovBefore);
-			Opts.setRaw((o) -> o.sensitivity(), sensitivityBefore);
+			Game.it().bendOption(Game.Opt.FOV, fovBefore);
+			Game.it().bendOption(Game.Opt.SENSITIVITY, sensitivityBefore);
 			fovBefore = null;
 			sensitivityBefore = null;
 			return;
 		}
-		Opts.setRaw((o) -> o.fov(), Math.max(1, Math.round(fovBefore / zoom)));
-		Opts.setRaw((o) -> o.sensitivity(), sensitivityBefore / Math.sqrt(zoom));
+		Game.it().bendOption(Game.Opt.FOV, Math.max(1, Math.round(fovBefore / zoom)));
+		Game.it().bendOption(Game.Opt.SENSITIVITY, sensitivityBefore / Math.sqrt(zoom));
 	}
 
 	// ---------------------------------------------------------------- fullbright
 
 	private static void fullbright() {
 		boolean on = NimbusConfig.on("fullbright", false);
-		Object gamma = Opts.get((o) -> o.gamma());
+		Object gamma = Game.it().option(Game.Opt.GAMMA);
 		if (!(gamma instanceof Double g)) return;
 		if (on) {
 			if (g < 10) {
 				if (!brightened) NimbusConfig.setNumber("fullbright.before", Math.min(1, g));
 				brightened = true;
-				Opts.setRaw((o) -> o.gamma(), 16.0);
+				Game.it().bendOption(Game.Opt.GAMMA, 16.0);
 			}
 		} else if (g > 1.0) {
 			brightened = false;
-			Opts.setRaw((o) -> o.gamma(), NimbusConfig.number("fullbright.before", 0.5));
+			Game.it().bendOption(Game.Opt.GAMMA, NimbusConfig.number("fullbright.before", 0.5));
 		}
 	}
 
@@ -81,12 +79,12 @@ final class Tweaks {
 	private static long lastPaced = System.nanoTime();
 
 	/** When the window is in the background, draw only a few frames a second (saves power and heat). */
-	static void limitBackgroundFps(Minecraft mc) {
+	static void limitBackgroundFps() {
 		int fps = BACKGROUND_FPS[Math.floorMod(NimbusConfig.value("background.fps", 2), BACKGROUND_FPS.length)];
 		long now = System.nanoTime();
 		boolean active;
 		try {
-			active = mc.isWindowActive();
+			active = Game.it().focused();
 		} catch (Throwable t) {
 			active = true;
 		}
@@ -112,24 +110,19 @@ final class Tweaks {
 	static void applyPreset(int which) {
 		int rd = new int[] {8, 12, 16}[which];
 		int sim = new int[] {6, 8, 12}[which];
-		Opts.set((o) -> o.renderDistance(), rd);
-		Opts.set((o) -> o.simulationDistance(), sim);
-		setEnum((o) -> o.particles(), which == 0 ? 2 : which == 1 ? 1 : 0);
-		setEnum((o) -> o.cloudStatus(), which == 0 ? 0 : which == 1 ? 1 : 2);
-		setEnum(Compat::graphics, which == 0 ? 0 : 1);
-		Opts.set((o) -> o.entityShadows(), which != 0);
-		Opts.set((o) -> o.ambientOcclusion(), which != 0);
-		Opts.set((o) -> o.biomeBlendRadius(), new int[] {0, 2, 5}[which]);
-		Opts.set((o) -> o.entityDistanceScaling(), new double[] {0.75, 1.0, 1.25}[which]);
+		// first: from 1.21.11 this one sets most of the others too
+		Game.it().setOption(Game.Opt.GRAPHICS, which == 0 ? 0 : 1);
+		Game.it().setOption(Game.Opt.RENDER_DISTANCE, rd);
+		Game.it().setOption(Game.Opt.SIMULATION_DISTANCE, sim);
+		Game.it().setOption(Game.Opt.PARTICLES, which == 0 ? 2 : which == 1 ? 1 : 0);
+		Game.it().setOption(Game.Opt.CLOUDS, which == 0 ? 0 : which == 1 ? 1 : 2);
+		Game.it().setOption(Game.Opt.ENTITY_SHADOWS, which != 0);
+		Game.it().setOption(Game.Opt.SMOOTH_LIGHTING, which != 0);
+		Game.it().setOption(Game.Opt.BIOME_BLEND, new int[] {0, 2, 5}[which]);
+		Game.it().setOption(Game.Opt.ENTITY_DISTANCE, new double[] {0.75, 1.0, 1.25}[which]);
 		if (which == 0) {
-			Opts.set((o) -> o.enableVsync(), false);
-			Opts.set((o) -> o.framerateLimit(), 260);
+			Game.it().setOption(Game.Opt.VSYNC, false);
+			Game.it().setOption(Game.Opt.FRAMERATE, 260);
 		}
-	}
-
-	static void setEnum(java.util.function.Function<net.minecraft.client.Options, net.minecraft.client.OptionInstance<?>> getter, int ordinal) {
-		Object cur = Opts.get(getter);
-		Object next = Opts.enumAt(cur, ordinal);
-		if (next != null) Opts.set(getter, next);
 	}
 }

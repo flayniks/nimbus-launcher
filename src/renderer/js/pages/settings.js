@@ -337,7 +337,7 @@ export function render(page) {
       h('div.group-title', 'Accent colour'), card(h('div.setting', accents)),
       h('div.group-title', 'Behind the pages'), bgs, dropZone, bgExtra,
       h('div.group-title', 'Game menus'),
-      h('p.lead', { style: { margin: '0', color: 'var(--muted)', fontSize: '12.5px' } }, 'Behind Minecraft’s title screen and menus, for instances with a mod loader. You can also change it in game: Nimbus Features \u2192 Utilities.'),
+      h('p.lead', { style: { margin: '0', color: 'var(--muted)', fontSize: '12.5px' } }, 'Behind Minecraft’s title screen and menus, for instances with a mod loader. You can also change it in game: Nimbus Menu \u2192 Utilities.'),
       menuCards, menuExtra,
       h('div.group-title', 'Surfaces'),
       card(
@@ -404,7 +404,7 @@ export function render(page) {
         row('Particles', 'Sparks on the loading screen and behind the Nimbus menus.', onOff('gameParticles')),
         row('Speed', null, seg('gameAnimSpeed', SPEEDS, 'normal')),
         row('Title screen badge', 'The Nimbus badge in the corner of the title screen.', onOff('gameBadge')),
-        row('Moving menus', 'The drifting glow behind Skins & Capes and Nimbus Features.', onOff('gameMenuMotion'))),
+        row('Moving menus', 'The drifting landscape and the turning block in Nimbus’ own menus.', onOff('gameMenuMotion'))),
       h('div.sub-title', 'When the game starts'),
       stylePicker('gameStyle', s().gameCube === false ? 'still' : 'spin'),
       h('div.sub-title', 'When resource packs load'),
