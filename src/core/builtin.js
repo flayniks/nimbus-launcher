@@ -27,6 +27,11 @@ function familyFor(instance) {
   if (/^(\d{2})\.\d+(\.\d+)?$/.test(v) && Number(v.split('.')[0]) >= 26) return '26';
   if (/^1\.2[01](\.\d+)?$/.test(v)) return '1.20-1.21';
   if (loader === 'neoforge') return null; // began with 1.20.1
+  if (loader === 'forge') {
+    // before 1.13 the jars are Forge's own kind (see mod/ancient)
+    const old = v === '1.7.10' ? 7 : Number(v.match(/^1\.(8|9|1[0-2])(\.\d+)?$/)?.[1] || 0);
+    if (old) return old === 7 ? '1.7.10' : old === 8 ? '1.8' : old < 11 ? '1.9' : '1.11';
+  }
   if (/^1\.19\.[34]$/.test(v)) return v;
   return v.match(/^(1\.1[4-9])(\.\d+)?$/)?.[1] || null;
 }
@@ -50,6 +55,9 @@ function forgeNames(loader, mcVersion) {
   const [, minor, patch = 0] = mcVersion.split('.').map(Number);
   return loader === 'forge' ? minor < 20 || (minor === 20 && patch <= 4) : minor === 20 && patch <= 1;
 }
+
+/** The families made for one loader, in the names it uses: nothing to translate. */
+const ANCIENT = ['1.7.10', '1.8', '1.9', '1.11'];
 
 function versionOf(file) {
   const m = file.match(/-(\d+\.\d+\.\d+)\.jar$/);
@@ -93,7 +101,7 @@ class Builtin {
     const file = path.join(this.dir, base);
     // the pictures and models are the same for every jar, so they're shipped once and added here
     const assets = (await fsp.readdir(this.dir)).find((f) => /^assets-.*\.zip$/.test(f));
-    const own = family === '26' || loader === 'fabric' || loader === 'quilt';
+    const own = family === '26' || loader === 'fabric' || loader === 'quilt' || ANCIENT.includes(family);
     if (own && !assets) return { name: base, file };
     let names = null;
     let name = base;
@@ -165,7 +173,7 @@ class Builtin {
       if (meta.builtin && !jars.some((j) => rel === `mods/${j.name}`)) { delete manifest[rel]; dirty = true; }
     }
     if (dirty) await instances.saveContentManifest(instance.id, manifest);
-    if (want && loading && (instance.loader === 'forge' || instance.loader === 'neoforge')) await plainLoading(paths.gameDir(instance.id)).catch(() => {});
+    if (want && loading && (instance.loader === 'forge' || instance.loader === 'neoforge') && !ANCIENT.includes(familyFor(instance))) await plainLoading(paths.gameDir(instance.id)).catch(() => {});
     return want;
   }
 }

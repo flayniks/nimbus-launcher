@@ -136,7 +136,7 @@ final class PowersPage extends Page {
 		NimbusArt.block(c, px1 + 6, py1 + 4, 16, NimbusArt.CUBE_MOTION && NimbusArt.MENU_MOTION ? age() / 4000f : 0f);
 		String title = title();
 		c.text(title, px1 + 27, py1 + 8, Ui.TEXT, true);
-		String hint = "Everyone sees it · G closes this";
+		String hint = (Game.it().sharesLayers() ? "Everyone sees it" : "Only you see it in this version") + " · G closes this";
 		int hx = px2 - 27 - c.textWidth(hint);
 		if (item != null && hx > px1 + 40 + c.textWidth(title)) c.text(hint, hx, py1 + 8, Ui.MUTED, false);
 		if (item == null) c.text(Ui.fit(c, "You're not wearing a character. Pick one in the launcher: Cosmetics.", px2 - px1 - 20), px1 + 10, py1 + BAR + 14, Ui.TEXT_2, false);

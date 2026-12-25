@@ -1,0 +1,294 @@
+import groovy.json.JsonSlurper
+import net.fabricmc.tinyremapper.NonClassCopyMode
+import net.fabricmc.tinyremapper.OutputConsumerPath
+import net.fabricmc.tinyremapper.TinyRemapper
+import net.fabricmc.tinyremapper.TinyUtils
+
+buildscript {
+	repositories {
+		maven {
+			url = 'https://maven.fabricmc.net/'
+		}
+		mavenCentral()
+	}
+	dependencies {
+		classpath 'net.fabricmc:tiny-remapper:0.14.0'
+	}
+}
+
+plugins {
+	id 'xyz.wagyourtail.jvmdowngrader' version '2.0.1' apply false
+}
+
+// what each jar is built against, and the versions it's for
+def FAMILIES = [
+	'1.7.10': [minecraft: '1.7.10'],
+	'1.8'   : [minecraft: '1.8.9'], // to 1.8.9
+	'1.9'   : [minecraft: '1.10.2'], // to 1.10.2
+	'1.11'  : [minecraft: '1.12.2'], // to 1.12.2
+]
+def FORGE = 'https://maven.minecraftforge.net/de/oceanlabs/mcp'
+
+/** Kept in build/downloads. */
+def fetch = { String url, String name ->
+	def f = file("$rootDir/build/downloads/$name")
+	if (!f.exists()) {
+		f.parentFile.mkdirs()
+		def part = new File("${f}.part")
+		new URL(url).withInputStream { i -> part.withOutputStream { it << i } }
+		if (!part.renameTo(f)) throw new GradleException("Could not keep $f")
+	}
+	return f
+}
+def inZip = { File zip, String name ->
+	new java.util.zip.ZipFile(zip).withCloseable { z -> z.getInputStream(z.getEntry(name)).getText('UTF-8') }
+}
+def srgOf = { String v -> inZip(fetch("$FORGE/mcp/$v/mcp-$v-srg.zip", "mcp-$v-srg.zip"), 'joined.srg').readLines() }
+
+/** What old Forge calls classes at run time -> what 1.12 calls them. */
+def RENAMED = [
+	'net/minecraft/util/MovingObjectPosition'                         : 'net/minecraft/util/math/RayTraceResult',
+	'net/minecraft/util/IChatComponent'                               : 'net/minecraft/util/text/ITextComponent',
+	'net/minecraft/util/ChatComponentText'                            : 'net/minecraft/util/text/TextComponentString',
+	'net/minecraft/util/EnumChatFormatting'                           : 'net/minecraft/util/text/TextFormatting',
+	'net/minecraft/util/Vec3'                                         : 'net/minecraft/util/math/Vec3d',
+	'net/minecraft/network/play/client/C15PacketClientSettings'       : 'net/minecraft/network/play/client/CPacketClientSettings',
+]
+
+/**
+ * A table with three names for everything: `official` as the game is shipped, `named` to write the source in (MCP's
+ * names for 1.12, for every version, so the source reads the same), and `srg` as Forge names it while it runs.
+ */
+def table = { String v, File out ->
+	def csv = { String zip, String url, String part, Map into ->
+		inZip(fetch(url, zip), part).readLines().drop(1).each { l ->
+			def c = l.split(',', 4)
+			into.putIfAbsent(c[0], c[1])
+		}
+	}
+	def names = [:]
+	def own = [('1.7.10'): '12-1.7.10', ('1.8.9'): '22-1.8.9', ('1.10.2'): '29-1.10.2'][v]
+	['fields.csv', 'methods.csv'].each { part ->
+		csv('names-1.12.zip', "$FORGE/mcp_stable/39-1.12/mcp_stable-39-1.12.zip", part, names)
+		if (own) csv("names-${v}.zip", "$FORGE/mcp_stable/$own/mcp_stable-${own}.zip", part, names)
+	}
+	// where 1.12 keeps a class of the same name
+	def now = [:]
+	def all = [] as Set
+	srgOf('1.12.2').each { l ->
+		if (!l.startsWith('CL: ')) return
+		def c = l.split(' ')[2]
+		all << c
+		def simple = c.substring(c.lastIndexOf('/') + 1)
+		now[simple] = now.containsKey(simple) ? null : c
+	}
+	def lines = srgOf(v)
+	def classes = [:]
+	def its = lines.findAll { it.startsWith('CL: ') }.collect { it.split(' ')[2] } as Set
+	lines.each { l ->
+		if (!l.startsWith('CL: ')) return
+		def p = l.split(' ')
+		def srg = p[2]
+		def moved = RENAMED[srg] ?: all.contains(srg) ? null : now[srg.substring(srg.lastIndexOf('/') + 1)]
+		def named = moved && !its.contains(moved) ? moved : srg
+		classes[p[1]] = [srg, named]
+	}
+	def fields = [:].withDefault { [] }
+	def methods = [:].withDefault { [] }
+	lines.each { l ->
+		def p = l.split(' ')
+		if (p[0] == 'FD:') {
+			def (o, of) = [p[1].substring(0, p[1].lastIndexOf('/')), p[1].substring(p[1].lastIndexOf('/') + 1)]
+			def srg = p[2].substring(p[2].lastIndexOf('/') + 1)
+			fields[o] << [of, srg, names[srg] ?: srg]
+		} else if (p[0] == 'MD:') {
+			def (o, om) = [p[1].substring(0, p[1].lastIndexOf('/')), p[1].substring(p[1].lastIndexOf('/') + 1)]
+			def srg = p[3].substring(p[3].lastIndexOf('/') + 1)
+			methods[o] << [om, p[2], srg, names[srg] ?: srg]
+		}
+	}
+	// this format wants to know what type a field is, which the old tables don't say
+	def types = [:]
+	new java.util.zip.ZipFile(fetch(clientOf(v), "minecraft-${v}.jar")).withCloseable { z ->
+		z.entries().each { e ->
+			if (!e.name.endsWith('.class')) return
+			new org.objectweb.asm.ClassReader(z.getInputStream(e).bytes).accept(new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
+				String owner
+				void visit(int ver, int acc, String name, String sig, String sup, String[] itf) { owner = name }
+				org.objectweb.asm.FieldVisitor visitField(int acc, String name, String desc, String sig, Object val) {
+					types["$owner/$name".toString()] = desc
+					return null
+				}
+			}, 7)
+		}
+	}
+	out.parentFile.mkdirs()
+	out.withWriter('UTF-8') { w ->
+		w << 'tiny\t2\t0\tofficial\tsrg\tnamed\n'
+		classes.each { o, n ->
+			w << "c\t$o\t${n[0]}\t${n[1]}\n"
+			fields[o].each { f ->
+				def d = types["$o/${f[0]}".toString()]
+				if (d) w << "\tf\t$d\t${f[0]}\t${f[1]}\t${f[2]}\n"
+			}
+			methods[o].each { m -> w << "\tm\t${m[1]}\t${m[0]}\t${m[2]}\t${m[3]}\n" }
+		}
+	}
+}
+
+ext.clientOf = { String v ->
+	def versions = new JsonSlurper().parse(fetch('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json', 'versions.json')).versions
+	return new JsonSlurper().parse(fetch(versions.find { it.id == v }.url, "${v}.json")).downloads.client.url
+}
+
+def remap = { File from, File to, File names, String a, String b, Collection<File> around ->
+	to.parentFile.mkdirs()
+	to.delete()
+	def r = TinyRemapper.newRemapper().withMappings(TinyUtils.createTinyMappingProvider(names.toPath(), a, b)).ignoreConflicts(true).renameInvalidLocals(false).build()
+	try {
+		new OutputConsumerPath.Builder(to.toPath()).build().withCloseable { o ->
+			// the game's own aren't needed, and its signature no longer fits
+			if (around) o.addNonClassFiles(from.toPath(), NonClassCopyMode.SKIP_META_INF, r)
+			r.readClassPath(*around.collect { it.toPath() })
+			r.readInputs(from.toPath())
+			r.apply(o)
+		}
+	} finally {
+		r.finish()
+	}
+}
+
+subprojects {
+	def family = FAMILIES[project.name]
+	apply plugin: 'java'
+	apply plugin: 'xyz.wagyourtail.jvmdowngrader'
+
+	base {
+		archivesName = "nimbus-core-${project.name}"
+	}
+
+	repositories {
+		maven {
+			url = 'https://libraries.minecraft.net/'
+		}
+		mavenCentral()
+	}
+
+	def (major, minor, patch) = family.minecraft.tokenize('.')*.toInteger()
+	int mc = major * 10000 + minor * 100 + (patch ?: 0)
+
+	// the few classes of Forge's and its launcher's that are used, to compile against
+	sourceSets {
+		stubs {
+			java.srcDirs = ["$rootDir/src/stubs/java"]
+		}
+	}
+
+	/** The game with names one can read, to compile against. */
+	def names = layout.buildDirectory.file('names.tiny').get().asFile
+	def game = layout.buildDirectory.file("minecraft-${family.minecraft}-named.jar").get().asFile
+	def readable = tasks.register('readableGame') {
+		inputs.file "$rootDir/build.gradle"
+		outputs.files names, game
+		doLast {
+			table(family.minecraft, names)
+			remap(fetch(clientOf(family.minecraft), "minecraft-${family.minecraft}.jar"), game, names, 'official', 'named', [])
+		}
+	}
+
+	/** The same source for every family, without the lines that aren't for this one (see ../legacy/build.gradle). */
+	def pick = tasks.register('pickSource') {
+		def from = file("$rootDir/src/main/java")
+		def to = layout.buildDirectory.dir('source').get().asFile
+		inputs.dir from
+		inputs.property 'mc', mc
+		outputs.dir to
+		doLast {
+			project.delete(to)
+			from.eachFileRecurse(groovy.io.FileType.FILES) { f ->
+				def out = []
+				def on = [true]
+				def done = [true]
+				f.eachLine { line, n ->
+					def m = line =~ /^\s*\/\/#(if|elif) MC (>=|<) (\d+)\s*$/
+					def t = line.trim()
+					if (m.matches()) {
+						boolean fits = m.group(2) == '>=' ? mc >= m.group(3).toInteger() : mc < m.group(3).toInteger()
+						if (m.group(1) == 'if') { on << (on[-1] && fits); done << fits }
+						else { on[-1] = on[-2] && !done[-1] && fits; done[-1] = done[-1] || fits }
+						out << ''
+					} else if (t == '//#else') { on[-1] = on[-2] && !done[-1]; done[-1] = true; out << '' }
+					else if (t == '//#endif') { on.removeLast(); done.removeLast(); out << '' }
+					else if (t.startsWith('//#')) throw new GradleException("$f:$n: $line")
+					else out << (on[-1] ? line : '')
+				}
+				if (on.size() != 1) throw new GradleException("$f: an #if without its #endif")
+				def o = new File(to, from.toPath().relativize(f.toPath()).toString())
+				o.parentFile.mkdirs()
+				o.text = out.join('\n') + '\n'
+			}
+		}
+	}
+
+	sourceSets.main {
+		compileClasspath += sourceSets.stubs.output
+		java.srcDirs = [pick, "$rootDir/../common/src/main/java"]
+		resources.srcDirs = ["$rootDir/../common/src/main/resources", "$rootDir/src/main/resources"]
+	}
+
+	configurations {
+		around
+		compileOnly.extendsFrom around
+	}
+
+	dependencies {
+		around 'org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209'
+		around 'com.mojang:authlib:1.5.21'
+		around 'com.google.guava:guava:17.0'
+		around 'org.ow2.asm:asm-debug-all:5.0.3'
+		around 'io.netty:netty-all:4.0.23.Final'
+		compileOnly files(game).builtBy(readable)
+	}
+
+	processResources {
+		// the newer loaders' files
+		exclude 'nimbus.mixins.json', 'fabric.mod.json', 'pack.mcmeta', 'META-INF/**'
+	}
+
+	jar {
+		archiveClassifier = 'named'
+	}
+
+	// Java 8, with what newer Java it uses put inside
+	tasks.named('downgradeJar') {
+		inputFile = jar.archiveFile
+		downgradeTo = JavaVersion.VERSION_1_8
+		archiveClassifier = 'down'
+		dependsOn readable
+		classpath = files(sourceSets.main.compileClasspath)
+	}
+	tasks.named('shadeDowngradedApi') {
+		downgradeTo = JavaVersion.VERSION_1_8
+		shadePath = 'dev/flayniks/nimbus/java'
+		archiveClassifier = 'bare'
+	}
+
+	/** The jar that ships, in the names Forge uses while the game runs. */
+	def finished = tasks.register('finishedJar', Jar) {
+		archiveClassifier = ''
+		def bare = layout.buildDirectory.file('srg/bare.jar').get().asFile
+		dependsOn shadeDowngradedApi
+		inputs.file shadeDowngradedApi.archiveFile
+		doFirst {
+			remap(shadeDowngradedApi.archiveFile.get().asFile, bare, names, 'named', 'srg', [game] + configurations.around.files)
+		}
+		from { zipTree(bare) }
+		manifest.attributes('FMLCorePlugin': 'dev.flayniks.nimbus.forge.NimbusPlugin', 'Specification-Title': 'nimbus', 'Implementation-Version': project.version)
+	}
+	assemble.dependsOn finished
+
+	tasks.withType(JavaCompile).configureEach {
+		options.release = 17
+		options.encoding = 'UTF-8'
+	}
+}

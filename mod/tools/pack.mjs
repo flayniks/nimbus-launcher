@@ -17,8 +17,10 @@ const add = (dir) => {
   jars.set(name.replace('-java8', ''), path.join(dir, name));
 };
 for (const d of ['fabric-1.21', 'fabric-26']) add(path.join(root, d, 'build', 'libs'));
-const families = path.join(root, 'legacy', 'build', 'families');
-for (const d of fs.readdirSync(families)) add(path.join(families, d, 'build', 'libs'));
+for (const kind of ['legacy', 'ancient']) {
+  const families = path.join(root, kind, 'build', 'families');
+  for (const d of fs.readdirSync(families)) add(path.join(families, d, 'build', 'libs'));
+}
 
 const shared = new Map();
 const slim = new Map();

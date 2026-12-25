@@ -1,0 +1,21 @@
+pluginManagement {
+	repositories {
+		maven {
+			name = 'Fabric'
+			url = 'https://maven.fabricmc.net/'
+		}
+		mavenCentral()
+		gradlePluginPortal()
+	}
+}
+
+rootProject.name = 'nimbus-core-ancient'
+
+// one jar per stretch of versions that look alike from here; see build.gradle
+include '1.7.10', '1.8', '1.9', '1.11'
+
+// their folders only ever hold what's built
+rootProject.children.each {
+	it.projectDir = file("build/families/${it.name}")
+	it.projectDir.mkdirs()
+}

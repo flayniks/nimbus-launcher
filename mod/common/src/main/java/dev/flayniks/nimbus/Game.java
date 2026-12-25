@@ -241,4 +241,14 @@ public abstract class Game {
 
 	/** Sets an option past its range, without saving. */
 	public abstract void bendOption(Opt o, Object value);
+
+	/** Whether there's a third kind of graphics, Fabulous. */
+	public boolean fabulous() {
+		return true;
+	}
+
+	/** Whether players tell each other their skin layers, which carry a player model's face and powers. */
+	public boolean sharesLayers() {
+		return true;
+	}
 }

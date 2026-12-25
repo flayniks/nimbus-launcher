@@ -1,0 +1,710 @@
+package dev.flayniks.nimbus;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Consumer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.entity.EntityPlayerSP;
+import net.minecraft.client.gui.GuiChat;
+import net.minecraft.client.gui.GuiIngameMenu;
+import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.client.gui.inventory.GuiContainer;
+import net.minecraft.client.settings.GameSettings;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.monster.IMob;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.InventoryPlayer;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.server.integrated.IntegratedServer;
+import net.minecraft.world.EnumDifficulty;
+import org.lwjgl.input.Keyboard;
+import org.lwjgl.input.Mouse;
+import org.lwjgl.opengl.Display;
+import org.lwjgl.opengl.GL11;
+//#if MC >= 10800
+import net.minecraft.client.network.NetworkPlayerInfo;
+import net.minecraft.entity.player.EnumPlayerModelParts;
+import net.minecraft.util.math.BlockPos;
+//#else
+import net.minecraft.client.gui.GuiPlayerInfo;
+//#endif
+
+/** Minecraft 1.7.10 to 1.12.2, as Nimbus sees it. */
+public final class GameImpl extends Game {
+	private static Minecraft mc() {
+		return Minecraft.getMinecraft();
+	}
+
+	/** Where someone's feet are above the ground's zero: 1.7.10 counts your own from your eyes. */
+	private static double sink(Entity e) {
+		//#if MC >= 10800
+		return 0;
+		//#else
+		return e.yOffset;
+		//#endif
+	}
+
+	// ------------------------------------------------------------------ the program
+
+	@Override
+	public Path dir() {
+		Minecraft mc = mc();
+		return mc == null || mc.gameDir == null ? Paths.get("").toAbsolutePath() : mc.gameDir.toPath().toAbsolutePath().normalize();
+	}
+
+	@Override
+	public String token() {
+		return mc().getSession().getToken();
+	}
+
+	@Override
+	public long millis() {
+		return Minecraft.getSystemTime();
+	}
+
+	@Override
+	public void later(Runnable r) {
+		mc().addScheduledTask(r);
+	}
+
+	@Override
+	public boolean keyDown(int key) {
+		try {
+			return Keyboard.isKeyDown(Keys.old(key));
+		} catch (Throwable t) {
+			return false;
+		}
+	}
+
+	@Override
+	public boolean mouseDown(boolean left) {
+		try {
+			return Mouse.isButtonDown(left ? 0 : 1);
+		} catch (Throwable t) {
+			return false;
+		}
+	}
+
+	@Override
+	public boolean focused() {
+		return Display.isActive();
+	}
+
+	@Override
+	public int fps() {
+		//#if MC >= 10800
+		return Minecraft.getDebugFPS();
+		//#else
+		// "60 fps, 0 chunk updates"
+		String s = mc().debug;
+		int n = 0;
+		for (int i = 0; s != null && i < s.length() && Character.isDigit(s.charAt(i)); i++) n = n * 10 + s.charAt(i) - '0';
+		return n;
+		//#endif
+	}
+
+	@Override
+	public int[] framebuffer() {
+		return new int[] {mc().displayWidth, mc().displayHeight};
+	}
+
+	// ------------------------------------------------------------------ screens
+
+	@Override
+	public Object screen() {
+		return mc().currentScreen;
+	}
+
+	@Override
+	public void show(Object screen) {
+		mc().displayGuiScreen((GuiScreen) screen);
+	}
+
+	@Override
+	public Object host(Page page) {
+		return new PageScreen(page);
+	}
+
+	@Override
+	public Page page(Object screen) {
+		return screen instanceof PageScreen h ? h.page : null;
+	}
+
+	@Override
+	public Kind kind(Object screen) {
+		return screen instanceof GuiChat ? Kind.CHAT : screen instanceof GuiIngameMenu ? Kind.PAUSE : screen instanceof GuiContainer ? Kind.CONTAINER : Kind.OTHER;
+	}
+
+	@Override
+	public boolean hudHidden() {
+		return mc().gameSettings.hideGUI;
+	}
+
+	@Override
+	public int[] widgetAt(Object screen, int mx, int my) {
+		if (!(screen instanceof GuiScreen s)) return null;
+		MenuButtons ours = Hooks.menuOf(s);
+		int[] best = ours == null ? null : ours.at(mx, my);
+		if (best != null) return best;
+		for (int[] b : Buttons.of(s)) if (Ui.inside(mx, my, b[0], b[1], b[0] + b[2], b[1] + b[3]) && b[3] <= 40 && b[2] <= 420) return b;
+		return null;
+	}
+
+	// ------------------------------------------------------------------ pictures
+
+	@Override
+	public Object makeTexture(byte[] png, String name) throws IOException {
+		return Compat.makeTexture(png, false);
+	}
+
+	@Override
+	public void releaseTexture(Object id) {
+		GL11.glDeleteTextures((Integer) id);
+	}
+
+	@Override
+	public void pickPng(Consumer<String> done) {
+		String path = null;
+		try {
+			path = AskFile.png("Choose a background picture", false);
+		} catch (Throwable ignored) {
+			// no dialog on this system
+		}
+		done.accept(path);
+	}
+
+	@Override
+	public void pickSkins(Consumer<List<Path>> done, Runnable fallback) {
+		Thread t = new Thread(() -> {
+			List<Path> out = new ArrayList<>();
+			boolean failed = false;
+			try {
+				String res = AskFile.png("Add skins to your Nimbus wardrobe", true);
+				if (res != null) for (String p : res.split("\\|")) if (!p.trim().isEmpty()) out.add(Paths.get(p));
+			} catch (Throwable e) {
+				failed = true;
+			}
+			boolean fail = failed;
+			later(() -> {
+				done.accept(out);
+				if (fail) fallback.run();
+			});
+		}, "Nimbus file picker");
+		t.setDaemon(true);
+		t.start();
+	}
+
+	// ------------------------------------------------------------------ the world
+
+	@Override
+	public Object world() {
+		return mc().world;
+	}
+
+	@Override
+	public Object self() {
+		return mc().player;
+	}
+
+	private static boolean gliding(EntityLivingBase p) {
+		//#if MC >= 10900
+		return p.isElytraFlying();
+		//#else
+		return false;
+		//#endif
+	}
+
+	private static boolean spectator(EntityPlayer p) {
+		//#if MC >= 10800
+		return p.isSpectator();
+		//#else
+		return false;
+		//#endif
+	}
+
+	@Override
+	public Me me() {
+		Minecraft mc = mc();
+		EntityPlayerSP p = mc.player;
+		if (p == null || mc.world == null) return null;
+		Me m = new Me();
+		m.x = p.posX;
+		m.y = p.posY - sink(p);
+		m.z = p.posZ;
+		m.yaw = p.rotationYaw;
+		m.vy = p.motionY;
+		m.health = p.getHealth();
+		m.alive = p.isEntityAlive();
+		m.food = p.getFoodStats().getFoodLevel();
+		m.xp = p.experienceTotal;
+		m.level = p.experienceLevel;
+		m.progress = p.experience;
+		m.slot = p.inventory.currentItem;
+		m.dimension = p.dimension == 0 ? "minecraft:overworld" : p.dimension == -1 ? "minecraft:the_nether" : p.dimension == 1 ? "minecraft:the_end" : "dimension " + p.dimension;
+		//#if MC >= 10800
+		m.peaceful = mc.world.getDifficulty() == EnumDifficulty.PEACEFUL;
+		//#else
+		m.peaceful = mc.world.difficultySetting == EnumDifficulty.PEACEFUL;
+		//#endif
+		m.paused = mc.isGamePaused();
+		m.players = mc.world.playerEntities.size();
+		m.creative = p.capabilities.isCreativeMode;
+		m.spectator = spectator(p);
+		m.flying = p.capabilities.isFlying;
+		m.riding = p.isRiding();
+		m.gliding = gliding(p);
+		m.water = p.isInWater();
+		m.climbing = p.isOnLadder();
+		m.ground = p.onGround;
+		m.sprinting = p.isSprinting();
+		m.sleeping = p.isPlayerSleeping();
+		//#if MC >= 10900
+		m.usingItem = p.isHandActive();
+		//#else
+		m.usingItem = p.isUsingItem();
+		//#endif
+		m.fishing = p.fishEntity != null;
+		return m;
+	}
+
+	@Override
+	public Collection<?> players() {
+		return mc().world == null ? Collections.emptyList() : mc().world.playerEntities;
+	}
+
+	@Override
+	public boolean isPlayer(Object entity) {
+		return entity instanceof EntityPlayer;
+	}
+
+	@Override
+	public UUID uuid(Object player) {
+		return ((EntityPlayer) player).getUniqueID();
+	}
+
+	@Override
+	public String name(Object player) {
+		return ((EntityPlayer) player).getName();
+	}
+
+	@Override
+	public boolean unseen(Object player) {
+		return ((EntityPlayer) player).isInvisible() || spectator((EntityPlayer) player);
+	}
+
+	@Override
+	public Avatar avatar(Object player, float pt) {
+		EntityPlayer p = (EntityPlayer) player;
+		Avatar a = new Avatar();
+		double sink = sink(p);
+		a.x = p.posX;
+		a.y = p.posY - sink;
+		a.z = p.posZ;
+		// where the game itself draws them between ticks
+		a.xo = p.lastTickPosX;
+		a.yo = p.lastTickPosY - sink;
+		a.zo = p.lastTickPosZ;
+		a.bodyYaw = p.renderYawOffset;
+		a.bodyYawO = p.prevRenderYawOffset;
+		a.headYaw = p.rotationYawHead;
+		a.headYawO = p.prevRotationYawHead;
+		a.pitch = p.rotationPitch;
+		a.pitchO = p.prevRotationPitch;
+		a.attack = p.getSwingProgress(pt);
+		a.walk = p.limbSwing - p.limbSwingAmount * (1f - pt);
+		a.walkSpeed = Math.min(1f, p.prevLimbSwingAmount + (p.limbSwingAmount - p.prevLimbSwingAmount) * pt);
+		a.crouch = p.isSneaking();
+		a.glide = gliding(p);
+		a.sleep = p.isPlayerSleeping();
+		a.sit = p.isRiding();
+		a.climb = p.isOnLadder();
+		a.ground = p.onGround;
+		a.water = p.isInWater();
+		a.hurt = p.hurtTime > 0;
+		if (a.sleep) {
+			int turn = Math.round(p.getBedOrientationInDegrees());
+			a.bed = true;
+			a.bedX = turn == 0 ? -1 : turn == 180 ? 1 : 0;
+			a.bedZ = turn == 90 ? 1 : turn == 270 ? -1 : 0;
+		}
+		return a;
+	}
+
+	@Override
+	public int skinLayers(Object player) {
+		//#if MC >= 10800
+		int bits = 0;
+		for (EnumPlayerModelParts part : EnumPlayerModelParts.values()) if (((EntityPlayer) player).isWearing(part)) bits |= part.getPartMask();
+		return bits;
+		//#else
+		// there are none yet, so a model's powers show on your own screen only
+		return player == mc().player ? ModelState.layers(127) : 127;
+		//#endif
+	}
+
+	@Override
+	public void sendSkinLayers() {
+		mc().gameSettings.sendSettingsToServer();
+	}
+
+	@Override
+	public int light(Object player, float pt) {
+		try {
+			EntityPlayer p = (EntityPlayer) player;
+			//#if MC >= 10800
+			return p.world.getCombinedLight(new BlockPos(p.posX, p.posY + p.getEyeHeight(), p.posZ), 0);
+			//#else
+			return p.getBrightnessForRender(pt);
+			//#endif
+		} catch (Throwable t) {
+			return CosmeticMesh.FULL_BRIGHT;
+		}
+	}
+
+	@Override
+	public boolean living(Object entity) {
+		return entity instanceof EntityLivingBase;
+	}
+
+	@Override
+	public boolean dead(Object entity) {
+		return entity instanceof EntityLivingBase l && l.getHealth() <= 0f;
+	}
+
+	@Override
+	public boolean gone(Object entity) {
+		return ((Entity) entity).isDead;
+	}
+
+	@Override
+	public boolean hostile(Object entity) {
+		return entity instanceof IMob;
+	}
+
+	@Override
+	public boolean swungBack() {
+		//#if MC >= 10900
+		return mc().player != null && mc().player.getCooledAttackStrength(0.5f) > 0.9f;
+		//#else
+		return true;
+		//#endif
+	}
+
+	// ------------------------------------------------------------------ what you carry
+
+	private static boolean none(ItemStack s) {
+		//#if MC >= 11100
+		return s == null || s.isEmpty();
+		//#else
+		return s == null;
+		//#endif
+	}
+
+	private static int count(ItemStack s) {
+		//#if MC >= 11100
+		return s.getCount();
+		//#else
+		return s.stackSize;
+		//#endif
+	}
+
+	@Override
+	public int fish() {
+		int n = 0;
+		InventoryPlayer inv = mc().player.inventory;
+		for (int i = 0; i < inv.getSizeInventory(); i++) {
+			ItemStack s = inv.getStackInSlot(i);
+			if (none(s)) continue;
+			if (String.valueOf(Item.REGISTRY.getNameForObject(s.getItem())).endsWith(":fish")) n += count(s);
+		}
+		return n;
+	}
+
+	@Override
+	public Map<String, Integer> bag() {
+		Map<String, Integer> out = new HashMap<>();
+		if (mc().player == null) return out;
+		InventoryPlayer inv = mc().player.inventory;
+		int n = Math.min(inv.getSizeInventory(), 64);
+		for (int i = 0; i < n; i++) {
+			ItemStack s = inv.getStackInSlot(i);
+			if (!none(s)) out.merge(s.getDisplayName(), count(s), Integer::sum);
+		}
+		return out;
+	}
+
+	private static Thing thing(ItemStack s) {
+		if (none(s)) return null;
+		boolean wears = s.isItemStackDamageable();
+		return new Thing(s.getDisplayName(), count(s), wears ? s.getMaxDamage() : 0, wears ? s.getMaxDamage() - s.getItemDamage() : 0);
+	}
+
+	@Override
+	public Thing held() {
+		return mc().player == null ? null : thing(mc().player.inventory.getCurrentItem());
+	}
+
+	@Override
+	public Thing[] armor() {
+		Thing[] out = new Thing[4];
+		if (mc().player == null) return out;
+		for (int i = 0; i < 4; i++) out[i] = thing(mc().player.inventory.armorItemInSlot(3 - i));
+		return out;
+	}
+
+	// ------------------------------------------------------------------ for the HUD
+
+	@Override
+	public boolean control(int which) {
+		GameSettings o = mc().gameSettings;
+		return switch (which) {
+			case KEY_FORWARD -> o.keyBindForward.isKeyDown();
+			case KEY_LEFT -> o.keyBindLeft.isKeyDown();
+			case KEY_BACK -> o.keyBindBack.isKeyDown();
+			case KEY_RIGHT -> o.keyBindRight.isKeyDown();
+			case KEY_JUMP -> o.keyBindJump.isKeyDown();
+			case KEY_ATTACK -> o.keyBindAttack.isKeyDown();
+			default -> o.keyBindUseItem.isKeyDown();
+		};
+	}
+
+	//#if MC >= 10800
+	private static BlockPos feet() {
+		EntityPlayerSP p = mc().player;
+		return new BlockPos(p.posX, p.posY, p.posZ);
+	}
+	//#else
+	private static int floor(double v) {
+		return (int) Math.floor(v);
+	}
+	//#endif
+
+	//#if MC >= 10900
+	/** 1.9 still has biomes the way 1.8 did. */
+	private static String oldBiome() {
+		try {
+			Object b = net.minecraft.world.World.class.getMethod("func_180494_b", BlockPos.class).invoke(mc().world, feet());
+			for (Class<?> c = b.getClass(); c != null; c = c.getSuperclass()) {
+				for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+					if (!f.getName().equals("field_76791_y")) continue;
+					f.setAccessible(true);
+					return (String) f.get(b);
+				}
+			}
+			return "?";
+		} catch (ReflectiveOperationException e) {
+			return "?";
+		}
+	}
+	//#endif
+
+	@Override
+	public String biome() {
+		//#if MC >= 10900
+		try {
+			return mc().world.getBiome(feet()).getBiomeName();
+		} catch (LinkageError e) {
+			return oldBiome();
+		}
+		//#elif MC >= 10800
+		return mc().world.getBiome(feet()).biomeName;
+		//#else
+		return mc().world.getBiomeGenForCoords(floor(mc().player.posX), floor(mc().player.posZ)).biomeName;
+		//#endif
+	}
+
+	@Override
+	public int lightLevel() {
+		//#if MC >= 10800
+		return mc().world.getLightFromNeighbors(feet());
+		//#else
+		EntityPlayerSP p = mc().player;
+		return mc().world.getBlockLightValue(floor(p.posX), floor(p.boundingBox.minY), floor(p.posZ));
+		//#endif
+	}
+
+	@Override
+	public long dayTime() {
+		return mc().world == null ? -1 : mc().world.getWorldTime();
+	}
+
+	@Override
+	public int tabPing() {
+		if (mc().player == null || mc().getConnection() == null) return -1;
+		//#if MC >= 10800
+		NetworkPlayerInfo info = mc().getConnection().getPlayerInfo(mc().player.getUniqueID());
+		return info == null ? -1 : info.getResponseTime();
+		//#else
+		for (Object o : mc().getConnection().playerInfoList) {
+			GuiPlayerInfo info = (GuiPlayerInfo) o;
+			if (info.name.equals(mc().player.getName())) return info.responseTime;
+		}
+		return -1;
+		//#endif
+	}
+
+	@Override
+	public String server() {
+		return mc().getCurrentServerData() == null ? null : mc().getCurrentServerData().serverIP;
+	}
+
+	@Override
+	public Object connection() {
+		return mc().getConnection();
+	}
+
+	/** There's no such packet in these versions. */
+	@Override
+	public boolean sendPing(long time) {
+		return false;
+	}
+
+	// ------------------------------------------------------------------ singleplayer
+
+	private static int lanPort = -1;
+	private static Object lanServer;
+
+	@Override
+	public Object ownServer() {
+		return mc().getIntegratedServer();
+	}
+
+	@Override
+	public String worldName() {
+		try {
+			return mc().getIntegratedServer().getWorldName();
+		} catch (Throwable t) {
+			return "World";
+		}
+	}
+
+	@Override
+	public int publishLan() {
+		try {
+			IntegratedServer server = mc().getIntegratedServer();
+			if (server == null) return -1;
+			if (lanServer == server && lanPort > 0) return lanPort;
+			String port = server.shareToLAN(server.getGameType(), false);
+			if (port == null) return -1;
+			lanServer = server;
+			return lanPort = Integer.parseInt(port);
+		} catch (Throwable t) {
+			return -1;
+		}
+	}
+
+	// ------------------------------------------------------------------ the game's own options
+
+	@Override
+	public boolean fabulous() {
+		return false;
+	}
+
+	//#if MC < 10800
+	@Override
+	public boolean sharesLayers() {
+		return false;
+	}
+	//#endif
+
+	@Override
+	public Object option(Opt which) {
+		try {
+			return read(which);
+		} catch (LinkageError e) {
+			return null; // 1.8 itself hasn't got all that 1.8.9 has
+		}
+	}
+
+	private static Object read(Opt which) {
+		GameSettings o = mc().gameSettings;
+		return switch (which) {
+			case FOV -> (Object) Math.round(o.fovSetting);
+			case SENSITIVITY -> (double) o.mouseSensitivity;
+			case GAMMA -> (double) o.gammaSetting;
+			case RENDER_DISTANCE -> o.renderDistanceChunks;
+			case FRAMERATE -> o.limitFramerate;
+			case VSYNC -> o.enableVsync;
+			case PARTICLES -> o.particleSetting;
+			//#if MC >= 10800
+			case CLOUDS -> o.clouds;
+			//#else
+			case CLOUDS -> o.clouds ? o.fancyGraphics ? 2 : 1 : 0;
+			//#endif
+			case SMOOTH_LIGHTING -> o.ambientOcclusion != 0;
+			case VIEW_BOBBING -> o.viewBobbing;
+			case GRAPHICS -> o.fancyGraphics ? 1 : 0;
+			//#if MC >= 10800
+			case ENTITY_SHADOWS -> o.entityShadows;
+			//#endif
+			default -> null;
+		};
+	}
+
+	private static int whole(Object v) {
+		return ((Number) v).intValue();
+	}
+
+	@Override
+	public void setOption(Opt which, Object value) {
+		GameSettings o = mc().gameSettings;
+		try {
+			switch (which) {
+				case FOV, SENSITIVITY, GAMMA -> bendOption(which, value);
+				case RENDER_DISTANCE -> o.renderDistanceChunks = Math.max(2, Math.min(32, whole(value)));
+				case FRAMERATE -> o.limitFramerate = Math.max(10, Math.min(260, whole(value)));
+				case VSYNC -> {
+					o.enableVsync = (Boolean) value;
+					Display.setVSyncEnabled(o.enableVsync);
+				}
+				case PARTICLES -> o.particleSetting = Math.max(0, Math.min(2, whole(value)));
+				//#if MC >= 10800
+				case CLOUDS -> o.clouds = Math.max(0, Math.min(2, whole(value)));
+				case ENTITY_SHADOWS -> o.entityShadows = (Boolean) value;
+				//#else
+				case CLOUDS -> o.clouds = whole(value) > 0;
+				//#endif
+				case SMOOTH_LIGHTING -> {
+					o.ambientOcclusion = (Boolean) value ? 2 : 0;
+					mc().renderGlobal.loadRenderers();
+				}
+				case VIEW_BOBBING -> o.viewBobbing = (Boolean) value;
+				case GRAPHICS -> {
+					if (whole(value) > 1) return;
+					o.fancyGraphics = whole(value) == 1;
+					mc().renderGlobal.loadRenderers();
+				}
+				default -> {
+					return;
+				}
+			}
+			o.saveOptions();
+		} catch (Throwable ignored) {
+			// not a value it takes
+		}
+	}
+
+	@Override
+	public void bendOption(Opt which, Object value) {
+		GameSettings o = mc().gameSettings;
+		float v = ((Number) value).floatValue();
+		switch (which) {
+			case FOV -> o.fovSetting = v;
+			case SENSITIVITY -> o.mouseSensitivity = v;
+			case GAMMA -> o.gammaSetting = v;
+			default -> {
+				// nothing else is ever bent
+			}
+		}
+	}
+}

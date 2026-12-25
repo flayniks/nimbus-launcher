@@ -230,7 +230,7 @@ final class Features {
 		fpsNames[fpsNames.length - 1] = "Unlimited";
 		ROWS.add(vanillaSteps(perf, "Max framerate", "The FPS cap. Unlimited is fastest; a cap keeps things cooler", Game.Opt.FRAMERATE, ints(fps), fpsNames));
 		ROWS.add(vanillaToggle(perf, "VSync", "Syncs frames to your monitor: no tearing, but caps FPS", Game.Opt.VSYNC, false));
-		ROWS.add(vanillaEnum(perf, "Graphics", "Fast is quicker; Fancy looks better", Game.Opt.GRAPHICS, "Fast", "Fancy", "Fabulous"));
+		ROWS.add(vanillaEnum(perf, "Graphics", "Fast is quicker; Fancy looks better", Game.Opt.GRAPHICS, Game.it().fabulous() ? new String[] {"Fast", "Fancy", "Fabulous"} : new String[] {"Fast", "Fancy"}));
 		ROWS.add(vanillaEnum(perf, "Particles", "Fewer particles means more FPS in busy places", Game.Opt.PARTICLES, "All", "Decreased", "Minimal"));
 		ROWS.add(vanillaEnum(perf, "Clouds", "Clouds cost FPS, especially Fancy ones", Game.Opt.CLOUDS, "Off", "Fast", "Fancy"));
 		ROWS.add(vanillaToggle(perf, "Entity shadows", "The round shadows under mobs and players", Game.Opt.ENTITY_SHADOWS, false));

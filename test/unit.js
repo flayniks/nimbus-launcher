@@ -277,6 +277,9 @@ test('builtin: which jar goes where', () => {
   for (const loader of ['fabric', 'quilt', 'forge']) {
     assert.deepEqual(['1.14', '1.14.4', '1.15.2', '1.16.5', '1.17', '1.18.2', '1.19.2', '1.19.3', '1.19.4'].map((v) => f(loader, v)), ['1.14', '1.14', '1.15', '1.16', '1.17', '1.18', '1.19', '1.19.3', '1.19.4']);
   }
+  assert.deepEqual(['1.7.10', '1.8', '1.8.9', '1.9', '1.9.4', '1.10', '1.10.2', '1.11', '1.11.2', '1.12', '1.12.2'].map((v) => f('forge', v)), ['1.7.10', '1.8', '1.8', '1.9', '1.9', '1.9', '1.9', '1.11', '1.11', '1.11', '1.11']);
+  assert.deepEqual(['1.6.4', '1.7.2', '1.13.2', '1.5.2'].map((v) => f('forge', v)), [null, null, null, null]);
+  assert.equal(f('fabric', '1.8.9'), null);
   assert.equal(f('neoforge', '1.19.4'), null);
   assert.equal(f('fabric', '1.19-pre1'), null);
   assert.equal(f('fabric', '24w14a'), null);
@@ -343,7 +346,7 @@ test('builtin: the jar speaks Forge and NeoForge', async () => {
     if (loader === 'neoforge') { fs.mkdirSync(path.join(game, 'config'), { recursive: true }); fs.writeFileSync(path.join(game, 'config', 'fml.toml'), '#hi\nearlyWindowControl = true\nmaxThreads = -1\n'); }
     const jar = await builtin.ensure(paths, insts, inst);
     const zip = new AdmZip(path.join(game, 'mods', jar));
-    return { jar, zip, text: zip.readFile(`dev/flayniks/nimbus/${name}.class`).toString('latin1'), toml: fs.readFileSync(path.join(game, 'config', 'fml.toml'), 'utf8') };
+    return { jar, zip, text: zip.readFile(`dev/flayniks/nimbus/${name}.class`).toString('latin1'), toml: fs.existsSync(path.join(game, 'config', 'fml.toml')) ? fs.readFileSync(path.join(game, 'config', 'fml.toml'), 'utf8') : null };
   };
   // Mojang's names, as they were in that version (1.21.11 renamed ResourceLocation)
   const neo = await classOf('neoforge', '1.21.1', 'CosmeticsDraw');
@@ -361,6 +364,13 @@ test('builtin: the jar speaks Forge and NeoForge', async () => {
   assert.match(old.jar, /^nimbus-core-1\.16\.5-forge-/);
   assert.ok(old.text.includes('net/minecraft/client/renderer/Tessellator') && /func_\d+_/.test(old.text) && !/class_\d|method_\d/.test(old.text));
   assert.ok(old.zip.getEntry('assets/nimbus/icon.png') && old.zip.test(), 'the pictures are back in');
+  // before 1.13 a jar of Forge's own kind, used as it is but with the pictures
+  const older = await classOf('forge', '1.8.9', 'Hooks');
+  assert.match(older.jar, /^nimbus-core-1\.8-\d+\.\d+\.\d+\.jar$/);
+  assert.match(older.zip.readAsText('META-INF/MANIFEST.MF'), /^FMLCorePlugin: dev\.flayniks\.nimbus\.forge\.NimbusPlugin\r?$/m);
+  assert.ok(older.zip.getEntry('dev/flayniks/nimbus/forge/Weaver.class') && older.zip.getEntry('assets/nimbus/icon.png') && /func_\d+_/.test(older.text));
+  assert.equal(older.zip.readFile('dev/flayniks/nimbus/Hooks.class').readUInt16BE(6), 52);
+  assert.equal(older.toml, null, 'they have no such window');
   // the newest class file Java 8 can read
   assert.equal(old.zip.readFile('dev/flayniks/nimbus/GuiCanvas.class').readUInt16BE(6), 52);
   // every version Forge or NeoForge exist for has names
@@ -371,7 +381,7 @@ test('builtin: the jar speaks Forge and NeoForge', async () => {
   }
   // translated once, then kept
   const kept = fs.readdirSync(path.join(paths.cache, 'nimbus-core'));
-  assert.equal(kept.length, 4);
+  assert.equal(kept.length, 5);
 });
 
 test('builtin: Mixin comes along where Forge has none', async () => {

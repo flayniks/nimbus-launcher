@@ -658,6 +658,13 @@ public final class GameImpl extends Game {
 		};
 	}
 
+	//#if MC < 11600
+	@Override
+	public boolean fabulous() {
+		return false;
+	}
+	//#endif
+
 	@Override
 	public Object option(Opt o) {
 		try {
