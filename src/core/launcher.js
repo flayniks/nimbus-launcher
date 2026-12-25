@@ -290,7 +290,7 @@ class Launcher extends EventEmitter {
       }
     }
 
-    await this.builtin.ensure(paths, this.instances, instance);
+    await this.builtin.ensure(paths, this.instances, instance, { loading: this.settings.gameLoading !== false });
 
     stage('Downloading game files');
     const version = await resolveVersion(paths, versionId);

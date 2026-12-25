@@ -3,10 +3,18 @@ plugins {
 }
 
 base {
-	archivesName = 'nimbus-core-fabric-1.20-1.21'
+	archivesName = 'nimbus-core-1.20-1.21'
+}
+
+// the Forge and NeoForge annotations the entry points need, to compile against (their loaders bring the real ones)
+sourceSets {
+	stubs {
+		java.srcDirs = ['../stubs']
+	}
 }
 
 sourceSets.main {
+	compileClasspath += sourceSets.stubs.output
 	java.srcDirs += '../common/src/main/java'
 	resources.srcDirs += '../common/src/main/resources'
 }
@@ -17,10 +25,15 @@ dependencies {
 	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
 }
 
+// Fabric's newer Mixin writes @Redirect in a way Forge's can't read; this one's fits every loader
+configurations.configureEach {
+	resolutionStrategy.force 'net.fabricmc:sponge-mixin:0.15.5+mixin.0.8.7'
+}
+
 processResources {
-	def props = [version: project.version, minecraft: '>=1.20 <1.22', java: '>=17', compat: 'JAVA_17', extra: '']
+	def props = [version: project.version, minecraft: '>=1.20 <1.22', java: '>=17', compat: 'JAVA_17', forgeRange: '[1.20,1.22)', extra: '"ForgeHudMixin", ']
 	inputs.properties props
-	filesMatching(['fabric.mod.json', 'nimbus.mixins.json']) {
+	filesMatching(['fabric.mod.json', 'nimbus.mixins.json', 'META-INF/*.toml']) {
 		expand props
 	}
 }
@@ -28,4 +41,9 @@ processResources {
 tasks.withType(JavaCompile).configureEach {
 	// 1.20.1 still runs on Java 17
 	it.options.release = 17
+}
+
+jar {
+	// Forge reads the mixin list from here
+	manifest.attributes('MixinConfigs': 'nimbus.mixins.json', 'Specification-Title': 'nimbus', 'Implementation-Version': project.version)
 }

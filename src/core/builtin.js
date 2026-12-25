@@ -2,11 +2,12 @@
 const fsp = require('fs').promises;
 const path = require('path');
 const { sha1File, exists } = require('./util');
+const { pickNames, translateJar } = require('./modnames');
 
 /**
  * Nimbus Core, the mod that ships inside the launcher (see launcher/mod/). It is put into
- * every Fabric and Quilt instance it supports before each launch, turned back on if
- * someone disabled it, and restored if someone deleted it.
+ * every modded instance it supports before each launch, turned back on if someone disabled
+ * it, and restored if someone deleted it.
  */
 const PREFIX = 'nimbus-core-';
 const TITLE = 'Nimbus Core';
@@ -17,17 +18,38 @@ function isBuiltinFile(name) {
 
 /** The jar family for an instance, or null. Snapshots and pre-releases are left alone. */
 function familyFor(instance) {
-  if (instance.loader !== 'fabric' && instance.loader !== 'quilt') return null;
+  const loader = instance.loader;
+  if (!loader || loader === 'vanilla') return null;
   const v = instance.mcVersion || '';
-  if (/^1\.2[01](\.\d+)?$/.test(v)) return 'fabric-1.20-1.21';
-  // year-numbered releases: 26.1, 26.3, 27.2.1 ...
-  if (/^(\d{2})\.\d+(\.\d+)?$/.test(v) && Number(v.split('.')[0]) >= 26) return 'fabric-26';
+  // year-numbered releases: 26.1, 26.3, 27.2.1 ... One jar does every loader: the game keeps Mojang's names.
+  if (/^(\d{2})\.\d+(\.\d+)?$/.test(v) && Number(v.split('.')[0]) >= 26) return '26';
+  if (/^1\.2[01](\.\d+)?$/.test(v)) return '1.20-1.21';
   return null;
+}
+
+/** Whether the loader runs the game with Forge's own member names: Forge up to 1.20.4, NeoForge's first releases too. */
+function forgeNames(loader, mcVersion) {
+  const [, minor, patch = 0] = mcVersion.split('.').map(Number);
+  return loader === 'forge' ? minor < 20 || (minor === 20 && patch <= 4) : minor === 20 && patch <= 1;
 }
 
 function versionOf(file) {
   const m = file.match(/-(\d+\.\d+\.\d+)\.jar$/);
   return m ? m[1] : null;
+}
+
+/**
+ * Forge and NeoForge open a window of their own first, with their own loading screen, and never show the game's.
+ * Switched off (their own setting for it) the game's loading screen is back, and with it the Nimbus one.
+ */
+async function plainLoading(gameDir) {
+  const file = path.join(gameDir, 'config', 'fml.toml');
+  const text = await fsp.readFile(file, 'utf8').catch(() => '');
+  const line = /^([ \t]*earlyWindowControl[ \t]*=[ \t]*)(\S+)/m;
+  const next = line.test(text) ? text.replace(line, '$1false') : `earlyWindowControl = false\n${text}`;
+  if (next === text) return;
+  await fsp.mkdir(path.dirname(file), { recursive: true });
+  await fsp.writeFile(file, next);
 }
 
 class Builtin {
@@ -43,15 +65,36 @@ class Builtin {
     }
   }
 
-  async jarFor(instance) {
+  /** The jar for an instance: { name, file }, or null. `cache` is where translated ones are kept. */
+  async jarFor(instance, cache) {
     const family = familyFor(instance);
     if (!family) return null;
-    return (await this.jars()).find((f) => f.startsWith(`${PREFIX}${family}-`)) || null;
+    const { loader, mcVersion } = instance;
+    const base = (await this.jars()).find((f) => f.startsWith(`${PREFIX}${family}-`));
+    if (!base) return null;
+    const file = path.join(this.dir, base);
+    if (family === '26' || loader === 'fabric' || loader === 'quilt') return { name: base, file };
+    // Forge and NeoForge know the same game by other names
+    const table = JSON.parse(await fsp.readFile(path.join(this.dir, 'names.json'), 'utf8'));
+    const srg = forgeNames(loader, mcVersion);
+    const names = pickNames(table, loader, mcVersion, srg);
+    if (!names) return null;
+    const name = `${PREFIX}${mcVersion}-${srg ? 'forge' : 'neoforge'}-${versionOf(base)}.jar`;
+    const kept = path.join(cache, `${(await sha1File(file)).slice(0, 12)}-${name}`);
+    if (!(await exists(kept))) {
+      await fsp.mkdir(cache, { recursive: true });
+      // ones from older launchers aren't needed any more
+      for (const old of await fsp.readdir(cache)) if (old.endsWith(name)) await fsp.rm(path.join(cache, old), { force: true });
+      await fsp.writeFile(`${kept}.part`, translateJar(await fsp.readFile(file), names));
+      await fsp.rename(`${kept}.part`, kept);
+    }
+    return { name, file: kept };
   }
 
   /** Puts the right Nimbus Core jar in place (and nothing else of ours). Returns its file name or null. */
-  async ensure(paths, instances, instance) {
-    const want = await this.jarFor(instance);
+  async ensure(paths, instances, instance, { loading = true } = {}) {
+    const jar = await this.jarFor(instance, path.join(paths.cache || paths.root, 'nimbus-core'));
+    const want = jar?.name || null;
     const modsDir = path.join(paths.gameDir(instance.id), 'mods');
     await fsp.mkdir(modsDir, { recursive: true });
 
@@ -66,9 +109,8 @@ class Builtin {
     }
 
     if (want) {
-      const src = path.join(this.dir, want);
       const dest = path.join(modsDir, want);
-      if (!(await exists(dest)) || (await sha1File(dest)) !== (await sha1File(src))) await fsp.copyFile(src, dest);
+      if (!(await exists(dest)) || (await sha1File(dest)) !== (await sha1File(jar.file))) await fsp.copyFile(jar.file, dest);
       const rel = `mods/${want}`;
       if (!manifest[rel]?.builtin) {
         manifest[rel] = { builtin: true, title: TITLE, versionNumber: versionOf(want), type: 'mod', icon: null, projectId: null };
@@ -79,8 +121,9 @@ class Builtin {
       if (meta.builtin && rel !== `mods/${want}`) { delete manifest[rel]; dirty = true; }
     }
     if (dirty) await instances.saveContentManifest(instance.id, manifest);
+    if (want && loading && (instance.loader === 'forge' || instance.loader === 'neoforge')) await plainLoading(paths.gameDir(instance.id)).catch(() => {});
     return want;
   }
 }
 
-module.exports = { Builtin, PREFIX, TITLE, isBuiltinFile, familyFor };
+module.exports = { Builtin, PREFIX, TITLE, isBuiltinFile, familyFor, forgeNames };

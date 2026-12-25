@@ -154,7 +154,7 @@ export function render(page) {
         ...(api.platform === 'win32' ? [row('Record game sound', 'Records what your computer plays (Windows only).', onOff('clipAudio'))] : [])),
       h('div.group-title', 'Cosmetics'),
       card(
-        row('Show other players’ cosmetics', 'Hats, pets, wings and auras other Nimbus players wear, in Fabric and Quilt games. Yours always show.', onOff('showOtherCosmetics'))),
+        row('Show other players’ cosmetics', 'Hats, pets, wings and auras other Nimbus players wear, in modded games. Yours always show.', onOff('showOtherCosmetics'))),
       h('div.group-title', 'Discord'),
       card(
         row('Show what I’m playing', 'Your Discord profile shows Nimbus, the Minecraft version and how long you’ve played. Needs the Discord app open on this computer.', onOff('discordStatus')),
@@ -322,7 +322,7 @@ export function render(page) {
       }
       clear(menuExtra);
       if (menu.mode === 'picture') {
-        menuExtra.append(card(row('Game menu picture', 'Fitted to the game window. Used by Fabric and Quilt instances next time they start.',
+        menuExtra.append(card(row('Game menu picture', 'Fitted to the game window. Used by modded instances next time they start.',
           h('div.row-gap',
             s().bgImage ? h('button.btn.sm', { icon: 'copy', onclick: () => setMenu({ from: 'launcher' }) }, 'Same as launcher') : null,
             h('button.btn.sm', { icon: 'image', onclick: () => setMenu({ from: 'pick' }) }, 'Choose picture')))));
@@ -337,7 +337,7 @@ export function render(page) {
       h('div.group-title', 'Accent colour'), card(h('div.setting', accents)),
       h('div.group-title', 'Behind the pages'), bgs, dropZone, bgExtra,
       h('div.group-title', 'Game menus'),
-      h('p.lead', { style: { margin: '0', color: 'var(--muted)', fontSize: '12.5px' } }, 'Behind Minecraft’s title screen and menus, for Fabric and Quilt instances. You can also change it in game: Nimbus Features \u2192 Utilities.'),
+      h('p.lead', { style: { margin: '0', color: 'var(--muted)', fontSize: '12.5px' } }, 'Behind Minecraft’s title screen and menus, for instances with a mod loader. You can also change it in game: Nimbus Features \u2192 Utilities.'),
       menuCards, menuExtra,
       h('div.group-title', 'Surfaces'),
       card(
@@ -410,7 +410,7 @@ export function render(page) {
       h('div.sub-title', 'When resource packs load'),
       stylePicker('reloadStyle', 'spin'),
       h('div.muted', { style: { fontSize: '12.5px', display: 'flex', gap: '8px', alignItems: 'center' } }, icon('info'),
-        'In-game options are for Fabric and Quilt instances (through Nimbus Core) and apply the next time the game starts.'));
+        'In-game options are for instances with a mod loader (through Nimbus Core) and apply the next time the game starts.'));
   }
 
   // ---------------------------------------------------------------- downloads

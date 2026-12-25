@@ -3,10 +3,18 @@ plugins {
 }
 
 base {
-	archivesName = 'nimbus-core-fabric-26'
+	archivesName = 'nimbus-core-26'
+}
+
+// the Forge and NeoForge annotations the entry points need, to compile against (their loaders bring the real ones)
+sourceSets {
+	stubs {
+		java.srcDirs = ['../stubs']
+	}
 }
 
 sourceSets.main {
+	compileClasspath += sourceSets.stubs.output
 	java.srcDirs += '../common/src/main/java'
 	resources.srcDirs += '../common/src/main/resources'
 }
@@ -16,14 +24,25 @@ dependencies {
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 }
 
+// Fabric's newer Mixin writes @Redirect in a way Forge's can't read; this one's fits every loader
+configurations.configureEach {
+	resolutionStrategy.force 'net.fabricmc:sponge-mixin:0.15.5+mixin.0.8.7'
+}
+
 processResources {
-	def props = [version: project.version, minecraft: '>=26.1', java: '>=25', compat: 'JAVA_25', extra: '"PortraitMixin", ']
+	def props = [version: project.version, minecraft: '>=26.1', java: '>=25', compat: 'JAVA_21', forgeRange: '[26.1,)', extra: '"PortraitMixin", ']
 	inputs.properties props
-	filesMatching(['fabric.mod.json', 'nimbus.mixins.json']) {
+	filesMatching(['fabric.mod.json', 'nimbus.mixins.json', 'META-INF/*.toml']) {
 		expand props
 	}
 }
 
 tasks.withType(JavaCompile).configureEach {
-	it.options.release = 25
+	// Forge's mixin library stops at Java 21 classes
+	it.options.release = 21
+}
+
+jar {
+	// Forge reads the mixin list from here
+	manifest.attributes('MixinConfigs': 'nimbus.mixins.json', 'Specification-Title': 'nimbus', 'Implementation-Version': project.version)
 }

@@ -1,8 +1,8 @@
 package dev.flayniks.nimbus.mixin;
 
 import dev.flayniks.nimbus.GuiCanvas;
-import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import dev.flayniks.nimbus.NimbusArt;
+import java.util.function.IntSupplier;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.Util;
 import net.minecraft.client.gui.screens.LoadingOverlay;
@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
@@ -21,7 +22,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * own logic (fades, finishing the reload, closing the overlay); we only recolour its
  * background, hide its logo and bar, and draw ours on top.
  */
-@Mixin(LoadingOverlay.class)
+@Mixin(value = LoadingOverlay.class, priority = 900)
 public abstract class LoadingOverlayMixin {
 	@Shadow @Final private boolean fadeIn;
 	@Shadow private float currentProgress;
@@ -39,11 +40,12 @@ public abstract class LoadingOverlayMixin {
 
 	/**
 	 * Vanilla reads its red brand colour from an IntSupplier for every background it paints,
-	 * the fades and the clear colour alike. Answer with ours and red never shows.
+	 * the fades and the clear colour alike. Answer with ours and red never shows. (A plain Redirect,
+	 * as Forge up to 1.20.4 comes without MixinExtras; at this priority another mod's goes first.)
 	 */
-	@ModifyExpressionValue(method = "render", at = @At(value = "INVOKE", target = "Ljava/util/function/IntSupplier;getAsInt()I"), require = 0)
-	private int nimbus$background(int color) {
-		return NimbusArt.LOADING ? 0xFF000000 | NimbusArt.BG : color;
+	@Redirect(method = "render", at = @At(value = "INVOKE", target = "Ljava/util/function/IntSupplier;getAsInt()I"), require = 0)
+	private int nimbus$background(IntSupplier color) {
+		return NimbusArt.LOADING ? 0xFF000000 | NimbusArt.BG : color.getAsInt();
 	}
 
 	/** render()'s float locals are partialTick, fade-out, fade-in, then the logo's opacity: zero that last one. */

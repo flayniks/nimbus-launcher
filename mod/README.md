@@ -2,7 +2,7 @@
 
 The mod that ships inside Nimbus Launcher. It replaces Minecraft's red Mojang loading screen with an animated Nimbus one, puts a small Nimbus badge on the title screen, and adds **Skins & Capes** and **Nimbus Features** menus to the title screen and the pause menu.
 
-The launcher puts it into every Fabric and Quilt instance on Minecraft 1.20–1.21.11 and 26.x before each launch. If it gets disabled or deleted, it comes back on the next launch.
+It runs on Fabric, Quilt, Forge and NeoForge. The launcher puts it into every instance with a mod loader on Minecraft 1.20–1.21.11 and 26.x before each launch. If it gets disabled or deleted, it comes back on the next launch.
 
 Everything it draws is built from filled rectangles (the pixel-art Nimbus logo, a block inside a tilted halo ring, plus a 5×7 pixel font, particles and a progress bar). That means it works before the game has loaded a single texture or font, and on every version in range without changes.
 
@@ -68,6 +68,17 @@ The launcher records the game window itself (a hidden window with WebCodecs), so
 The launcher passes *Settings → Animations* in as system properties: `nimbus.anim.loading`, `particles`, `badge`, `menus` (each `true`/`false`), `nimbus.anim.speed` (a multiplier), and `nimbus.anim.style` / `nimbus.anim.reloadStyle` (`spin`, `bounce`, `splash`, `pulse`, `flip` or `still`) for the logo while the game starts and while resource packs reload. With `loading=false` every loading-screen hook steps aside and Mojang's screen shows as usual.
 
 The loading screen times its fades with vanilla's `Util.getMillis()`, never `System.nanoTime()`: on 26.x the two clocks differ, and mixing them made the Nimbus screen vanish (and Mojang's logo flash) when loading finished.
+
+## One jar, four loaders
+
+There is no Fabric API, no Forge event and no NeoForge class in the code: everything hangs on Mixins, which all four loaders run. What differs is the metadata and the names.
+
+- **Metadata.** Both jars carry `fabric.mod.json`, `META-INF/mods.toml`, `META-INF/neoforge.mods.toml` and a `MixinConfigs` manifest line. `loader/ForgeEntry` and `loader/NeoForgeEntry` are the empty `@Mod` classes those two want (compiled against the two-line stubs in `stubs/`).
+- **26.x** isn't obfuscated, so the same jar runs everywhere. It's compiled for Java 21 and against Mixin 0.8.7, because Forge's Mixin reads neither Java 25 classes nor the newer annotation format.
+- **1.20–1.21.11** is built with Fabric's intermediary names (`method_1753`). Forge and NeoForge name Minecraft's code with Mojang's names, and Forge up to 1.20.4 (with NeoForge 1.20.1) with its own SRG ones (`m_280421_`). `tools/names.mjs` works out what each name the jar uses is called in every version, from Fabric's intermediary, Mojang's mappings and Forge's MCPConfig, into `resources/mods/names.json`. When the launcher puts the mod in a Forge or NeoForge instance, `src/core/modnames.js` rewrites the names in the class files and keeps the result in its cache.
+- Forge up to 1.20.4 draws the HUD in a class of its own (`ForgeGui`), which `ForgeHudMixin` hooks by name.
+
+After changing the 1.20–1.21 build, run `node mod/tools/names.mjs resources/mods/nimbus-core-1.20-1.21-<version>.jar <cache folder>` so new names are in the table. `tools/Check.java` compares a jar with a game jar and lists every name that doesn't exist there.
 
 ## Layout
 

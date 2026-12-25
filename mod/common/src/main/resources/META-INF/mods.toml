@@ -1,0 +1,22 @@
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "MIT"
+issueTrackerURL = "https://github.com/flayniks/nimbus-launcher/issues"
+clientSideOnly = true
+
+[[mods]]
+modId = "nimbus"
+version = "${version}"
+displayName = "Nimbus Core"
+authors = "flayniks"
+displayURL = "https://github.com/flayniks/nimbus-launcher"
+logoFile = "assets/nimbus/icon.png"
+description = "Built into Nimbus Launcher: the animated Nimbus loading screen, player models and cosmetics, and the in-game Nimbus Features and Skins & Capes menus."
+displayTest = "IGNORE_ALL_VERSION"
+
+[[dependencies.nimbus]]
+modId = "minecraft"
+mandatory = true
+versionRange = "${forgeRange}"
+ordering = "NONE"
+side = "CLIENT"

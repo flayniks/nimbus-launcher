@@ -17,7 +17,7 @@ const { packLoader, modLoaders } = require('../src/core/modrinth');
 const { createPaths } = require('../src/core/paths');
 const { Instances } = require('../src/core/instances');
 const { AccountStore } = require('../src/core/accounts');
-const { Builtin, familyFor } = require('../src/core/builtin');
+const { Builtin, familyFor, forgeNames } = require('../src/core/builtin');
 
 test('maven coordinates become repository paths', () => {
   assert.equal(util.mavenPath('net.fabricmc:fabric-loader:0.16.9'), 'net/fabricmc/fabric-loader/0.16.9/fabric-loader-0.16.9.jar');
@@ -260,40 +260,50 @@ test('accounts: tokens are sealed and the active account moves on removal', asyn
   assert.equal(session.accessToken, 'ACCESS-SECRET-ONE');
 });
 
-test('builtin: Nimbus Core only goes where it is built for', () => {
+test('quilt: the newest loader comes first, releases before their betas', () => {
+  const { newestFirst } = require('../src/core/loaders/fabric');
+  const list = ['0.20.0-beta.9', '0.24.0', '0.31.0-beta.9', '0.30.2-beta.1', '0.30.2', '0.31.0-beta.10', '0.9.1'];
+  assert.deepEqual(list.sort(newestFirst), ['0.31.0-beta.10', '0.31.0-beta.9', '0.30.2', '0.30.2-beta.1', '0.24.0', '0.20.0-beta.9', '0.9.1']);
+});
+
+test('builtin: which jar goes where', () => {
   const f = (loader, mcVersion) => familyFor({ loader, mcVersion });
-  assert.equal(f('fabric', '1.20.1'), 'fabric-1.20-1.21');
-  assert.equal(f('quilt', '1.21.11'), 'fabric-1.20-1.21');
-  assert.equal(f('fabric', '26.3'), 'fabric-26');
-  assert.equal(f('fabric', '26.1.2'), 'fabric-26');
-  assert.equal(f('fabric', '1.19.4'), null);
+  for (const loader of ['fabric', 'quilt', 'forge', 'neoforge']) {
+    assert.equal(f(loader, '1.20.1'), '1.20-1.21');
+    assert.equal(f(loader, '1.21.11'), '1.20-1.21');
+    assert.equal(f(loader, '26.3'), '26');
+    assert.equal(f(loader, '26.1.2'), '26');
+  }
   assert.equal(f('fabric', '24w14a'), null);
   assert.equal(f('fabric', '26.4-snapshot-1'), null);
-  assert.equal(f('forge', '1.20.1'), null);
   assert.equal(f('vanilla', '26.3'), null);
+  assert.equal(forgeNames('forge', '1.20.4'), true);
+  assert.equal(forgeNames('forge', '1.20.6'), false);
+  assert.equal(forgeNames('neoforge', '1.20.1'), true);
+  assert.equal(forgeNames('neoforge', '1.20.2'), false);
 });
 
 test('builtin: installed, re-enabled, restored, cleaned up and protected', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nimbus-builtin-'));
   const jars = path.join(root, 'jars');
   fs.mkdirSync(jars);
-  fs.writeFileSync(path.join(jars, 'nimbus-core-fabric-1.20-1.21-1.2.0.jar'), 'new');
-  fs.writeFileSync(path.join(jars, 'nimbus-core-fabric-26-1.2.0.jar'), 'new26');
+  fs.writeFileSync(path.join(jars, 'nimbus-core-1.20-1.21-1.2.0.jar'), 'new');
+  fs.writeFileSync(path.join(jars, 'nimbus-core-26-1.2.0.jar'), 'new26');
   const paths = createPaths(path.join(root, 'data'));
   const insts = new Instances(paths);
   const builtin = new Builtin(jars);
   const inst = await insts.create({ name: 'b', mcVersion: '1.21.1', loader: 'fabric' });
   const mods = path.join(paths.gameDir(inst.id), 'mods');
 
-  // an old version, disabled, from an earlier launcher
+  // an old version, disabled, from an earlier launcher (which named them differently)
   fs.writeFileSync(path.join(mods, 'nimbus-core-fabric-1.20-1.21-1.0.0.jar.disabled'), 'old');
-  assert.equal(await builtin.ensure(paths, insts, inst), 'nimbus-core-fabric-1.20-1.21-1.2.0.jar');
-  assert.deepEqual(fs.readdirSync(mods).filter((f) => f.startsWith('nimbus')), ['nimbus-core-fabric-1.20-1.21-1.2.0.jar']);
+  assert.equal(await builtin.ensure(paths, insts, inst), 'nimbus-core-1.20-1.21-1.2.0.jar');
+  assert.deepEqual(fs.readdirSync(mods).filter((f) => f.startsWith('nimbus')), ['nimbus-core-1.20-1.21-1.2.0.jar']);
 
   // deleted by hand: comes back
-  fs.rmSync(path.join(mods, 'nimbus-core-fabric-1.20-1.21-1.2.0.jar'));
+  fs.rmSync(path.join(mods, 'nimbus-core-1.20-1.21-1.2.0.jar'));
   await builtin.ensure(paths, insts, inst);
-  assert.equal(fs.readFileSync(path.join(mods, 'nimbus-core-fabric-1.20-1.21-1.2.0.jar'), 'utf8'), 'new');
+  assert.equal(fs.readFileSync(path.join(mods, 'nimbus-core-1.20-1.21-1.2.0.jar'), 'utf8'), 'new');
 
   const content = await insts.listContent(inst.id);
   assert.equal(content[0].meta.builtin, true, 'listed first');
@@ -301,11 +311,41 @@ test('builtin: installed, re-enabled, restored, cleaned up and protected', async
   await assert.rejects(insts.removeContent(inst.id, content[0].rel), /cannot be removed/);
   await assert.rejects(insts.setContentEnabled(inst.id, content[0].rel, false), /stays on/);
 
-  // a loader that cannot run it gets none
-  const forge = await insts.create({ name: 'f', mcVersion: '1.20.1', loader: 'forge' });
-  fs.writeFileSync(path.join(paths.gameDir(forge.id), 'mods', 'nimbus-core-fabric-1.20-1.21-1.2.0.jar'), 'stray');
-  assert.equal(await builtin.ensure(paths, insts, forge), null);
-  assert.equal(fs.readdirSync(path.join(paths.gameDir(forge.id), 'mods')).length, 0);
+  // a version that has none gets none
+  const old = await insts.create({ name: 'f', mcVersion: '1.2.5', loader: 'forge' });
+  fs.writeFileSync(path.join(paths.gameDir(old.id), 'mods', 'nimbus-core-1.20-1.21-1.2.0.jar'), 'stray');
+  assert.equal(await builtin.ensure(paths, insts, old), null);
+  assert.equal(fs.readdirSync(path.join(paths.gameDir(old.id), 'mods')).length, 0);
+});
+
+test('builtin: the jar speaks Forge and NeoForge', async () => {
+  const AdmZip = require('adm-zip');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nimbus-names-'));
+  const paths = createPaths(root);
+  const insts = new Instances(paths);
+  const builtin = new Builtin(path.join(__dirname, '..', 'resources', 'mods'));
+  const classOf = async (loader, mcVersion, name) => {
+    const inst = await insts.create({ name: `${loader} ${mcVersion}`, mcVersion, loader });
+    const game = paths.gameDir(inst.id);
+    if (loader === 'neoforge') { fs.mkdirSync(path.join(game, 'config'), { recursive: true }); fs.writeFileSync(path.join(game, 'config', 'fml.toml'), '#hi\nearlyWindowControl = true\nmaxThreads = -1\n'); }
+    const jar = await builtin.ensure(paths, insts, inst);
+    const zip = new AdmZip(path.join(game, 'mods', jar));
+    return { jar, zip, text: zip.readFile(`dev/flayniks/nimbus/${name}.class`).toString('latin1'), toml: fs.readFileSync(path.join(game, 'config', 'fml.toml'), 'utf8') };
+  };
+  // Mojang's names, as they were in that version (1.21.11 renamed ResourceLocation)
+  const neo = await classOf('neoforge', '1.21.1', 'CosmeticsDraw');
+  assert.match(neo.jar, /^nimbus-core-1\.21\.1-neoforge-\d+\.\d+\.\d+\.jar$/);
+  assert.ok(neo.text.includes('net/minecraft/resources/ResourceLocation'));
+  assert.equal(neo.toml, '#hi\nearlyWindowControl = false\nmaxThreads = -1\n', 'their own loading window is off, the rest stays');
+  assert.ok((await classOf('neoforge', '1.21.11', 'CosmeticsDraw')).text.includes('net/minecraft/resources/Identifier'));
+  // Forge's member names up to 1.20.4
+  const forge = await classOf('forge', '1.20.1', 'GuiCanvas');
+  assert.ok(forge.text.includes('net/minecraft/client/gui/GuiGraphics') && /m_\d+_/.test(forge.text) && !/net\/minecraft\/class_\d/.test(forge.text));
+  assert.equal(forge.toml, 'earlyWindowControl = false\n');
+  assert.ok(forge.zip.getEntry('META-INF/mods.toml') && forge.zip.getEntry('pack.mcmeta') && !forge.zip.getEntry('fabric.mod.json'));
+  // translated once, then kept
+  const kept = fs.readdirSync(path.join(paths.cache, 'nimbus-core'));
+  assert.equal(kept.length, 3);
 });
 
 // ---------------------------------------------------------------- skins & capes

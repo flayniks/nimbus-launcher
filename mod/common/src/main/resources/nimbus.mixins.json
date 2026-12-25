@@ -1,5 +1,6 @@
 {
   "required": false,
+  "minVersion": "0.8",
   "package": "dev.flayniks.nimbus.mixin",
   "compatibilityLevel": "${compat}",
   "client": [${extra}"LoadingOverlayMixin", "TitleScreenMixin", "PauseScreenMixin", "OptionAccess", "HudMixin", "ContainerScreenMixin",

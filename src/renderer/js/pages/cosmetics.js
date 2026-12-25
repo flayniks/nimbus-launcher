@@ -84,7 +84,7 @@ export function render(page) {
   const earn = h('div.cz-earn');
 
   page.append(
-    h('div.page-head', h('div', h('h1', 'Cosmetics'), h('p', `${COSMETICS.length} player models, hats, pets, wings and auras in 3D. Every Nimbus player sees them on you in Fabric and Quilt games.`)), balance),
+    h('div.page-head', h('div', h('h1', 'Cosmetics'), h('p', `${COSMETICS.length} player models, hats, pets, wings and auras in 3D. Every Nimbus player sees them on you, on any mod loader.`)), balance),
     h('div.cz-shell',
       h('div.cz-left', stage, powersBox, worn, syncNote, daily),
       h('div.cz-right', tabs, filters, grid, earn)),
@@ -215,7 +215,7 @@ export function render(page) {
     earn.append(
       h('section.cz-earn-sec',
         h('header', h('h3', icon('target'), "Today's tasks"), h('span.muted', `New tasks in ${until}`)),
-        h('p.muted', 'Nimbus Core counts these while you play any Fabric or Quilt version. Coins arrive by themselves.'),
+        h('p.muted', 'Nimbus Core counts these while you play with any mod loader. Coins arrive by themselves.'),
         h('div.cz-earn-tasks', ...w.tasks.map((t) => taskRow(t, true))),
         h('div.cz-earn-extra',
           h('div', icon('sparkles'), h('span', 'All three done'), h('b', w.bonus.done ? 'Paid' : ['+', coins(w.bonus.reward)])),

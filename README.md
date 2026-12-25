@@ -17,8 +17,8 @@ A fast, good-looking launcher for **Minecraft: Java Edition** with licensed (Mic
 - **Player counter.** The top of the window shows how many people have Nimbus open, how many are playing, and how many have installed it. It is anonymous and can be turned off.
 - **FPS Boost.** One click tunes an instance for more, steadier frames (details below).
 - **Right Java, automatically.** Nimbus downloads Mojang's own Java runtime for each version (8, 16, 17, 21 or 25), so you never install Java yourself.
-- **Nimbus loading screen.** Hit Play and an animated Nimbus splash follows the launch. In Fabric and Quilt instances the game itself then loads on the Nimbus screen instead of Mojang's red one, through the built-in **Nimbus Core** mod.
-- **Skins & capes.** Search thousands of skins or copy any player's skin by name, try them on a 3D player, keep a wardrobe and switch capes, right in the launcher. In Fabric and Quilt games you can do all of it from the title screen or the pause menu too.
+- **Nimbus loading screen.** Hit Play and an animated Nimbus splash follows the launch. In every modded instance (Fabric, Quilt, Forge, NeoForge) the game itself then loads on the Nimbus screen instead of Mojang's red one, through the built-in **Nimbus Core** mod.
+- **Skins & capes.** Search thousands of skins or copy any player's skin by name, try them on a 3D player, keep a wardrobe and switch capes, right in the launcher. In modded games you can do all of it from the title screen or the pause menu too.
 - **Updates itself.** Every time it opens, Nimbus checks for a new version, downloads it and restarts into it (it waits while you play or download, and *Later* keeps it for the next close). Settings has a *Check now* button too.
 - **Servers.** Search servers by name, game mode or address; your favourites, the ones in your games' server lists and popular ones, all pinged live with their message, players and ping. *Play* starts the right instance and joins.
 - **Gallery and replay clips.** Every instance's screenshots in one place, to copy, use as your background or delete. Turn on *Replay clips* and **F8** in game saves the last 15–60 seconds as a video.
@@ -102,21 +102,22 @@ Skins go through Mojang's own skin service with the account you're signed in wit
 
 ## Nimbus Core and the loading screen
 
-Nimbus Core ([`mod/`](mod/README.md)) is a small Fabric mod that ships inside the launcher. It replaces Minecraft's red Mojang loading screen with an animated Nimbus one (pixel-art cube, drop-in lettering, particles, progress bar), adds a Nimbus badge to the title screen, and adds the in-game Skins & Capes and Nimbus Features menus.
+Nimbus Core ([`mod/`](mod/README.md)) is a small mod for Fabric, Quilt, Forge and NeoForge that ships inside the launcher. It replaces Minecraft's red Mojang loading screen with an animated Nimbus one (pixel-art cube, drop-in lettering, particles, progress bar), adds a Nimbus badge to the title screen, and adds the in-game Skins & Capes and Nimbus Features menus.
 
 | In-game loading screen | Title screen badge | Launch splash |
 |---|---|---|
 | ![Loading screen](docs/loading-screen.png) | ![Title badge](docs/title-badge.png) | ![Splash](docs/splash.png) |
 
-- It is put into every **Fabric** and **Quilt** instance on **1.20–1.21.11** and **26.x** before each launch.
+- It is put into every **Fabric**, **Quilt**, **Forge** and **NeoForge** instance on **1.20–1.21.11** and **26.x** before each launch.
 - It shows as **Built in** in the instance's mod list, with no off switch or delete button. If someone disables or deletes the file by hand, it comes back on the next launch.
-- Forge, NeoForge, vanilla and older versions don't get it. Those still get the launcher's own animated splash while the game starts.
+- Vanilla and older versions don't get it. Those still get the launcher's own animated splash while the game starts.
+- Forge and NeoForge have a loading window of their own that would cover the Nimbus one, so the launcher switches it off (`earlyWindowControl` in `config/fml.toml`). Turn *Settings → Animations → Nimbus loading screen* off to keep theirs.
 
 The splash is a separate window that shows from Play until the game opens its window. It follows the downloads, Java and mod loading as they happen. Click it to hide it, or change or turn it off in *Settings → Animations*.
 
 ## Nimbus Features (in game)
 
-In Fabric and Quilt games, **Nimbus Features** sits on the left of the pause menu and in the top-left corner of the title screen (under the Nimbus badge, clear of the Minecraft logo; on a narrow screen it becomes a small icon button), and Right Shift opens it anywhere in game.
+In modded games, **Nimbus Features** sits on the left of the pause menu and in the top-left corner of the title screen (under the Nimbus badge, clear of the Minecraft logo; on a narrow screen it becomes a small icon button), and Right Shift opens it anywhere in game.
 
 | The menu | Editing the HUD | In a world |
 |---|---|---|
@@ -139,7 +140,7 @@ Settings has an **Appearance** section and an **Animations** section.
 - **Appearance:** the landscape on Home (automatic by time of day and season, or Meadow, Cherry grove, Autumn, Snow, Sunset, Night or Nether), theme (Stone, Midnight, Void, Nebula, Ocean, Forest, Ember), accent colour (a preset or two colours of your own), what's behind the pages (plain, the landscape, dirt, Aurora, Starfield, Neon grid or your own picture with blur and darken), glass and how frosted it is, card style, corners, UI size (90–125%) and sidebar labels.
 - **Instance icons:** click an instance's icon on its page to pick one of 36 blocks.
 - **Your own background:** *Settings → Appearance → Background → Your picture*, or drop a picture anywhere on that page. PNG, JPG, WebP or GIF of any size: big ones are scaled down, not refused.
-- **Game menus:** what's behind Minecraft's title screen and menus in Fabric and Quilt instances: the normal **Minecraft** panorama, the **Nimbus** glow, or **your picture** (the launcher's, or another one). It can also be changed in game: *Nimbus Features → Utilities → Menu background*, with a *Choose…* button for a PNG.
+- **Game menus:** what's behind Minecraft's title screen and menus in modded instances: the normal **Minecraft** panorama, the **Nimbus** glow, or **your picture** (the launcher's, or another one). It can also be changed in game: *Nimbus Features → Utilities → Menu background*, with a *Choose…* button for a PNG.
 - **Animations in the launcher:** on/off, speed, how pages change (rise, fade, slide, zoom or none), lists sliding in, what cards do on hover (lift, tilt, glow or nothing) and the moving background.
 - **Launch splash:** on/off, particles, and how the logo moves: **Spin**, **Bounce** (hops with squash and stretch), **Splash** (drops in and lands in rippling water), **Pulse** (beats and sends out waves), **Flip**, **Still** or **Minimal** (just the name). Every choice has a live preview card.
 - **In the game** (through Nimbus Core): the Nimbus loading screen (off shows Mojang's), particles, animation speed, the title screen badge, the moving glow behind the Nimbus menus, and the same logo styles picked separately for **when the game starts** and **when resource packs load** (F3+T, or changing packs in game).
@@ -151,7 +152,7 @@ The *Friends* page (people icon in the sidebar) signs in with the Microsoft acco
 - **Add** someone by their Minecraft name. They get a request and a badge; once they accept, you see each other's status: online, playing a version, or hosting a world.
 - **Chat** in the launcher. A message you're not looking at pops up with a *Reply* button. History is kept for each friend.
 - **Send screenshots.** The picture button in a chat picks one of your screenshots, and *Send to a friend* in the Gallery sends the one you're looking at, with a message if you like. Your friend sees it in the chat, can open it big, copy it or save it. The launcher makes it a JPEG of at most 1600 px before it goes; only the two of you can fetch it, it goes when the chat history gets trimmed, and each person can send 60 a day.
-- **Nimbus LAN**, in Fabric and Quilt games:
+- **Nimbus LAN**, in modded games:
   1. In your world, open the pause menu and press **Nimbus LAN**. Your friends' launchers now show *Hosting "World"* and a **Join** button.
   2. When a friend presses Join, you get **"NICK wants to join your world"** at the top of the screen, with 90 seconds to press **Y** (let them in) or **N** (no).
   3. On a yes, the two launchers connect directly (WebRTC). Your friend's launcher starts a Minecraft on the same version (it makes one if they don't have it) and joins your world. Only the handshake goes through the friends service; the game traffic flows straight between the two computers.
@@ -162,7 +163,7 @@ A few networks (some mobile and school or office networks) block direct connecti
 
 **Cosmetics** in the sidebar has 145 3D hats, pets, wings and auras: 57 hats (crowns, halos, wizard hats, floating suns, a black hole, a snow globe, a UFO beaming you up…), 54 pets (dragons that breathe fire or frost, a sky whale, a shark that swims round you, a mini wither, animals on little clouds…), 17 pairs of wings and 17 auras. Every one is animated, many throw particles, and the glowing parts stay bright in the dark. Pick one per slot on a 3D preview of your own skin; hovering a card tries it on, locked ones too.
 
-They show in Fabric and Quilt games, on you (in third person) and on every other Nimbus player near you, whatever server you're on. What you wear is shared through the friends service, which only takes it from the Microsoft account that owns it; games ask it about the players around them. With an offline account, only you see yours. The Cosmetics page says when yours aren't shared and why (signed out, or the online service can't be reached), keeps retrying by itself and has a *Retry* button. *Settings → General → Cosmetics* (or *Nimbus Features → Utilities* in game) hides other players' cosmetics.
+They show in modded games on any loader, on you (in third person) and on every other Nimbus player near you, whatever server you're on. What you wear is shared through the friends service, which only takes it from the Microsoft account that owns it; games ask it about the players around them. With an offline account, only you see yours. The Cosmetics page says when yours aren't shared and why (signed out, or the online service can't be reached), keeps retrying by itself and has a *Retry* button. *Settings → General → Cosmetics* (or *Nimbus Features → Utilities* in game) hides other players' cosmetics.
 
 The models are built by `tools/cosmetics` (`node tools/cosmetics/build.mjs`) into one file that both the game and the launcher's previews read, plus the price list the service uses.
 
@@ -192,7 +193,7 @@ Commons are free. Everything else is unlocked with **Nimbus coins** (rare 150, e
 - **Log-in streak:** 10 coins a day, 5 more for every day in a row, up to 50.
 - New players start with 250.
 
-Nimbus Core counts what you do in any Fabric or Quilt game: blocks mined, ores, logs and diamonds, blocks placed, mobs beaten, critical hits, distance walked, sprinted, swum, flown and ridden, food eaten, experience and levels, fish caught, nights slept, time played, time with other players and time in the Nether and the End. Creative mode doesn't count for mining, placing or fighting. It writes the day's totals to a file; while the game runs the launcher sends them to the service every minute, and the service pays out, so balances can't be edited on your computer (and each day's totals are capped at what a person could really do). In game, a *Daily tasks* box on the HUD (on by default, in *Nimbus Features → HUD*) shows how far along you are, and a card drops in at the top of the screen when you finish one. The coins arrive in the launcher with a toast. The *Earn coins* tab on the Cosmetics page lists today's tasks, what else pays and every achievement.
+Nimbus Core counts what you do in any modded game: blocks mined, ores, logs and diamonds, blocks placed, mobs beaten, critical hits, distance walked, sprinted, swum, flown and ridden, food eaten, experience and levels, fish caught, nights slept, time played, time with other players and time in the Nether and the End. Creative mode doesn't count for mining, placing or fighting. It writes the day's totals to a file; while the game runs the launcher sends them to the service every minute, and the service pays out, so balances can't be edited on your computer (and each day's totals are capped at what a person could really do). In game, a *Daily tasks* box on the HUD (on by default, in *Nimbus Features → HUD*) shows how far along you are, and a card drops in at the top of the screen when you finish one. The coins arrive in the launcher with a toast. The *Earn coins* tab on the Cosmetics page lists today's tasks, what else pays and every achievement.
 
 ## Maps
 
@@ -237,7 +238,7 @@ Nimbus checks installed Modrinth mods, packs and shaders for updates in the back
 
 ## Nimbus badges
 
-In Fabric and Quilt games, Nimbus Core puts a little violet ☁ before the name of every player who uses Nimbus, above their head and in the Tab list, on any server. It knows who they are from the same service that shares cosmetics. *Nimbus Features → Utilities → Nimbus badges* turns them off.
+In modded games, Nimbus Core puts a little violet ☁ before the name of every player who uses Nimbus, above their head and in the Tab list, on any server. It knows who they are from the same service that shares cosmetics. *Nimbus Features → Utilities → Nimbus badges* turns them off.
 
 The service knows every player who signed in to Nimbus, whether they wear cosmetics or not, by their account, by name, and by the uuid an offline-mode server makes from their name, so the badge also shows on cracked servers and under a nickname there. What it can't see through: a server that gives a player a made-up uuid and name (some nick plugins), or one that hides real nametags and draws its own with separate entities.
 
@@ -294,7 +295,8 @@ The launcher stays out of the game's way too. By default it hides itself while y
 main.js / preload.js         Electron shell, IPC, Microsoft sign-in window
 src/core/                    everything that is not UI (plain Node, testable without Electron)
   launcher.js                facade the UI talks to: tasks, prepare, launch
-  builtin.js                 keeps Nimbus Core in Fabric/Quilt instances
+  builtin.js                 keeps Nimbus Core in every modded instance
+  modnames.js                translates Nimbus Core for Forge and NeoForge (they name Minecraft's code differently)
   versions.js                Mojang manifest, version JSON inheritance
   install.js                 libraries, natives, assets (incl. pre-1.6 and legacy virtual assets), log4j config
   java.js                    Mojang Java runtimes, system Java discovery
@@ -311,7 +313,7 @@ src/core/                    everything that is not UI (plain Node, testable wit
   crashdoctor.js             reads crash reports and logs, suggests fixes
   importer.js                instances from CurseForge, Prism, MultiMC, ATLauncher, Modrinth App
 src/renderer/                the UI: vanilla JS modules, no framework (splash.html is the launch splash)
-mod/                         Nimbus Core, the built-in Fabric mod (Gradle, see mod/README.md)
+mod/                         Nimbus Core, the built-in mod (Gradle, see mod/README.md)
 resources/mods/              the built Nimbus Core jars the launcher ships
 ```
 
@@ -333,6 +335,8 @@ With `test/smoke.js`, which installs an instance for real and starts the game un
 - modpack: Fabulously Optimized (`node test/smoke.js modpack fabulously-optimized`)
 
 Every one of them started, loaded its mod loader and got as far as creating the game window. The 1.8.9, 1.12.2 and 26.x runs failed at that last step, because the headless test machine's virtual display cannot give them the display modes or OpenGL context they ask for. The rest rendered. The UI flows were exercised in the real Electron app: create an instance, browse, add a mod with its dependencies, apply the FPS Boost, launch with the live console, then stop.
+
+In 2.2.0, Nimbus Core was run in real games on every loader: Fabric 1.20.1, 1.21.11 and 26.4.1; Quilt 1.21.1 and 26.3; Forge 1.20.1, 1.20.4, 1.20.6, 1.21.1, 1.21.4, 1.21.8, 1.21.11 and 26.4.1; NeoForge 1.20.1, 1.20.2, 1.20.4, 1.20.6, 1.21.1, 1.21.4, 1.21.8, 1.21.10, 1.21.11 and 26.4.1. Each one joined a server with the HUD on and the player wearing a character; most also opened its powers with G and the Nimbus menu with Right Shift. The jar the launcher makes for Forge and NeoForge was also compared with the game code of every version from 1.20 to 1.21.11.
 
 Nimbus Core was checked in real games on the virtual display on Fabric 1.20.1, 1.21.1, 1.21.11 and 26.3, and on Quilt 1.21.1. Each one loaded on the Nimbus screen, faded straight to the title screen with the badge, and never showed Mojang's red screen or got stuck. The variable it hides the Mojang logo with was checked in the bytecode of every release from 1.20 to 26.3.
 

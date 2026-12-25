@@ -3,7 +3,6 @@ package dev.flayniks.nimbus;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 
 /**
@@ -31,7 +30,7 @@ public final class MenuBackground {
 	static Path file() {
 		String p = System.getProperty("nimbus.menu.image");
 		if (p != null && !p.isBlank()) return Path.of(p);
-		return FabricLoader.getInstance().getConfigDir().resolve("nimbus-background.png");
+		return Minecraft.getInstance().gameDirectory.toPath().resolve("config").resolve("nimbus-background.png");
 	}
 
 	static int mode() {
