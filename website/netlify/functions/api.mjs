@@ -16,8 +16,8 @@ function openStore() {
 }
 
 // Nimbus admins, by Minecraft uuid (a name can be changed and taken by someone else):
-// Its_Flayniks, plus any in the NIMBUS_ADMINS environment variable (comma separated).
-const ADMINS = ['7bc9c85eab2641ebbc373a283a27a3ab', ...String(process.env.NIMBUS_ADMINS || '').split(',').map((s) => s.trim()).filter(Boolean)];
+// FlayniksIsHere, plus any in the NIMBUS_ADMINS environment variable (comma separated).
+const ADMINS = ['c149ceae99f84b3c81935c630f11063b', ...String(process.env.NIMBUS_ADMINS || '').split(',').map((s) => s.trim()).filter(Boolean)];
 
 // Map search goes through CurseForge's official API with this key (Netlify → Site configuration →
 // Environment variables → CURSEFORGE_API_KEY). It never leaves the service.

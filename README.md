@@ -248,7 +248,7 @@ Hit Play and the launch splash has a *Play Cloud Hop while you wait* button: hop
 
 ## Admin
 
-Nimbus admins get an **Admin** page in the sidebar (the lock). Admins are set by Minecraft uuid in `website/netlify/functions/api.mjs` (Its_Flayniks, `7bc9c85e…`), plus any listed in the `NIMBUS_ADMINS` environment variable on Netlify, comma separated. A uuid, not a name, because names can be changed and then taken by someone else. The service checks it on every admin call; the page is only the way in.
+Nimbus admins get an **Admin** page in the sidebar (the lock). Admins are set by Minecraft uuid in `website/netlify/functions/api.mjs` (FlayniksIsHere, `c149ceae…`), plus any listed in the `NIMBUS_ADMINS` environment variable on Netlify, comma separated. A uuid, not a name, because names can be changed and then taken by someone else. The service checks it on every admin call; the page is only the way in.
 
 - **Everyone:** every player who has signed in to Nimbus, with who's online, playing or hosting right now, when they were last seen, when they started, their coins and how many launcher installs they used. Totals at the top (users, online, playing, new today, banned), a search by name or uuid, and *Everyone / Online / Banned* filters. It refreshes every 30 seconds.
 - **Ban** someone from their row, or *Ban by name* (they don't need to have used Nimbus yet), with a reason they see and a length (1 day, 7 days, 30 days or forever). **Unban** from the same row.
