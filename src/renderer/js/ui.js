@@ -250,21 +250,29 @@ export function debounce(fn, ms) {
 export const LOADER_NAMES = { vanilla: 'Vanilla', fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge' };
 
 /** A stable pair of colours per name for instances without an icon. */
+/** Every block an instance can wear. Without a pick it gets one by its name, so it never changes. */
+export const BLOCKS = ['grass', 'crafting', 'chest', 'tnt', 'diamond_ore', 'bookshelf', 'furnace', 'pumpkin', 'log', 'cherry', 'emerald_ore', 'amethyst', 'melon', 'redstone_ore', 'snow', 'bricks',
+  'gold_ore', 'slime', 'glowstone', 'lapis_ore', 'copper', 'planks', 'ice', 'diamond', 'gold', 'emerald', 'iron', 'iron_ore', 'obsidian', 'netherrack', 'deepslate', 'cobble', 'stone', 'dirt', 'sand', 'leaves'];
+
+export const blockUrl = (id) => `img/blocks/${id}.png`;
+
+export function blockFor(inst) {
+  const m = /^block:(\w+)$/.exec(inst.icon || '');
+  if (m && BLOCKS.includes(m[1])) return m[1];
+  let hash = 0;
+  for (const ch of inst.name || '?') hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return BLOCKS[hash % 22];
+}
+
 export function instanceIcon(inst, size = '') {
   const el = h(`div.inst-icon${size ? `.${size}` : ''}`);
-  if (inst.icon) {
+  const block = () => el.replaceChildren(h('img', { src: blockUrl(blockFor(inst)), alt: '', draggable: false }));
+  if (inst.icon && !inst.icon.startsWith('block:')) {
+    el.classList.add('pic');
     const img = h('img', { src: inst.icon, alt: '', loading: 'lazy', decoding: 'async' });
-    img.onerror = () => { img.remove(); fill(); };
+    img.onerror = () => { el.classList.remove('pic'); block(); };
     el.appendChild(img);
-  } else fill();
-  function fill() {
-    let hash = 0;
-    for (const ch of inst.name || '?') hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-    const hue = hash % 360;
-    el.style.background = `linear-gradient(135deg, hsl(${hue} 70% 52%), hsl(${(hue + 50) % 360} 75% 42%))`;
-    const letters = (inst.name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
-    el.textContent = letters || '?';
-  }
+  } else block();
   return el;
 }
 

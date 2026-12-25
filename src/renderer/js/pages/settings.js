@@ -1,30 +1,36 @@
 import { h, icon, clear, fail, ok, fmtBytes, segmented, toggle, rangeFill, confirmDialog } from '../ui.js';
 import { api, store } from '../store.js';
 import { applyLook } from '../router.js';
+import { SCENES, sceneFor, sceneUrl } from '../scenes.js';
 
 const ACCENTS = [
+  ['grass', '#4ca93a', '#8ddb6c'],
   ['violet', '#7c5cff', '#c084fc'],
-  ['sky', '#3b82f6', '#22d3ee'],
-  ['emerald', '#10b981', '#5eead4'],
-  ['rose', '#f43f5e', '#fb923c'],
-  ['amber', '#f59e0b', '#fde047'],
-  ['mono', '#9ca3af', '#f3f4f6'],
+  ['sky', '#3578dd', '#6fb4ff'],
+  ['emerald', '#10a674', '#5eead4'],
+  ['rose', '#dd3b55', '#ff8f7a'],
+  ['amber', '#cf8412', '#ffd15c'],
+  ['mono', '#7f858f', '#e8eaee'],
 ];
 
+// name, page colour, card colour
 const THEMES = [
-  ['midnight', 'Midnight', '#0b0d14'],
-  ['void', 'Void', '#000000'],
-  ['nebula', 'Nebula', '#0d0918'],
-  ['ocean', 'Ocean', '#06111b'],
-  ['forest', 'Forest', '#07120d'],
-  ['ember', 'Ember', '#120a08'],
+  ['stone', 'Stone', '#17181b', '#2b2e33'],
+  ['midnight', 'Midnight', '#0f1219', '#232a3a'],
+  ['void', 'Void', '#000000', '#1b1b1e'],
+  ['nebula', 'Nebula', '#130f1c', '#2c2441'],
+  ['ocean', 'Ocean', '#0c151c', '#203340'],
+  ['forest', 'Forest', '#0f1611', '#263529'],
+  ['ember', 'Ember', '#19110e', '#382921'],
 ];
 
 const BACKGROUNDS = [
+  ['solid', 'Plain', 'Just the theme colour'],
+  ['scene', 'Landscape', 'The Home picture, blurred behind everything'],
+  ['dirt', 'Dirt', 'Like the old menus'],
   ['aurora', 'Aurora', 'Slow colour clouds'],
   ['stars', 'Starfield', 'Drifting, twinkling stars'],
   ['grid', 'Neon grid', 'A glowing floor into the distance'],
-  ['solid', 'Plain', 'Just the theme colour'],
   ['image', 'Your picture', 'Any picture from your computer'],
 ];
 
@@ -84,7 +90,7 @@ export function render(page) {
       for (const [id, name, desc] of [...LOGO_STYLES, ...extra]) {
         const b = h(`button.choice${current === id ? '.on' : ''}`, { title: desc, onclick: async () => { await save({ [key]: id }); draw(); } },
           h(`div.swatch.anim-pv.pv-${id}`,
-            id === 'minimal' ? h('b.pv-word', 'NIMBUS') : h('img', { src: 'img/logo.svg', alt: '', draggable: false }),
+            id === 'minimal' ? h('b.pv-word', 'Nimbus') : h('img', { src: 'img/blocks/grass.png', alt: '', draggable: false }),
             h('i.pv-ripple'), h('i.pv-ripple.r2'), h('span.check', icon('check'))),
           h('span', name, h('small', desc)));
         b.dataset.style = id;
@@ -172,10 +178,10 @@ export function render(page) {
     const themes = h('div.choice-grid');
     const drawThemes = () => {
       clear(themes);
-      for (const [id, name, bg] of THEMES) {
-        const on = (s().theme || 'midnight') === id;
+      for (const [id, name, bg, panel] of THEMES) {
+        const on = (s().theme || 'stone') === id;
         const b = h(`button.choice${on ? '.on' : ''}`, { onclick: async () => { await save({ theme: id }); drawThemes(); } },
-          h('div.swatch', { style: { background: `radial-gradient(120% 90% at 20% 0%, color-mix(in srgb, var(--a1) 35%, ${bg}), ${bg} 70%)` } },
+          h('div.swatch.theme-pv', { style: { background: bg, '--pv': panel } }, h('i'), h('i'), h('i'),
             h('span.check', icon('check'))),
           name);
         b.dataset.theme = id;
@@ -185,8 +191,8 @@ export function render(page) {
     drawThemes();
 
     const accents = h('div.accent-row');
-    const a1In = h('input.color-in', { type: 'color', value: s().customA1 || '#7c5cff', title: 'First colour' });
-    const a2In = h('input.color-in', { type: 'color', value: s().customA2 || '#c084fc', title: 'Second colour' });
+    const a1In = h('input.color-in', { type: 'color', value: s().customA1 || '#4ca93a', title: 'First colour' });
+    const a2In = h('input.color-in', { type: 'color', value: s().customA2 || '#8ddb6c', title: 'Second colour' });
     const useCustom = () => save({ accent: 'custom', customA1: a1In.value, customA2: a2In.value }).then(drawAccents);
     const preview = () => {
       document.documentElement.style.setProperty('--a1', a1In.value);
@@ -199,7 +205,7 @@ export function render(page) {
     function drawAccents() {
       clear(accents);
       for (const [id, a, b] of ACCENTS) {
-        const on = (s().accent || 'violet') === id;
+        const on = (s().accent || 'grass') === id;
         const dot = h(`button.accent-dot${on ? '.on' : ''}`, {
           title: id, style: { background: `linear-gradient(135deg, ${a}, ${b})` },
           onclick: async () => { await save({ accent: id }); drawAccents(); },
@@ -212,6 +218,21 @@ export function render(page) {
         custom ? h('span.tag.accent', 'In use') : h('button.btn.sm.ghost', { onclick: useCustom }, 'Use these'));
     }
     drawAccents();
+
+    const scenes = h('div.choice-grid.scene-grid');
+    const drawScenes = () => {
+      clear(scenes);
+      const now = s().homeScene || 'auto';
+      for (const [id, name] of [['auto', 'Automatic'], ...SCENES]) {
+        const b = h(`button.choice${now === id ? '.on' : ''}`, {
+          title: id === 'auto' ? 'Follows the time of day and the season' : name,
+          onclick: async () => { await save({ homeScene: id }); drawScenes(); },
+        }, h('div.swatch', { style: { background: `url("${sceneUrl(id === 'auto' ? sceneFor('auto') : id)}") center / cover` } }, h('span.check', icon('check'))), id === 'auto' ? h('span', name, h('small', 'Time of day and season')) : name);
+        b.dataset.scene = id;
+        scenes.appendChild(b);
+      }
+    };
+    drawScenes();
 
     const bgs = h('div.choice-grid');
     const bgExtra = h('div');
@@ -228,7 +249,7 @@ export function render(page) {
     function drawBgs() {
       clear(bgs);
       for (const [id, name, desc] of BACKGROUNDS) {
-        const on = (s().background || 'aurora') === id;
+        const on = (s().background || 'solid') === id;
         const b = h(`button.choice${on ? '.on' : ''}`, {
           title: desc,
           onclick: async () => {
@@ -311,25 +332,26 @@ export function render(page) {
     api.look.menu().then((m) => { menu = m; drawMenu(); }).catch(() => {});
 
     root.append(
+      h('div.group-title', 'Home picture'), scenes,
       h('div.group-title', 'Theme'), themes,
       h('div.group-title', 'Accent colour'), card(h('div.setting', accents)),
-      h('div.group-title', 'Background'), bgs, dropZone, bgExtra,
+      h('div.group-title', 'Behind the pages'), bgs, dropZone, bgExtra,
       h('div.group-title', 'Game menus'),
       h('p.lead', { style: { margin: '0', color: 'var(--muted)', fontSize: '12.5px' } }, 'Behind Minecraft’s title screen and menus, for Fabric and Quilt instances. You can also change it in game: Nimbus Features \u2192 Utilities.'),
       menuCards, menuExtra,
       h('div.group-title', 'Surfaces'),
       card(
-        row('Glass', 'Frosted, see-through bars and panels.', onOff('glass')),
+        row('Glass', 'Frosted, see-through bars and panels.', onOff('glass', false)),
         row('Frost', 'How strongly the glass blurs what is behind it.',
           slider('glassBlur', { min: 4, max: 32, step: 2, fallback: 16, unit: 'px', live: (v) => document.documentElement.style.setProperty('--glass-blur', `${v}px`) })),
-        row('Cards', null, seg('cardStyle', [['glass', 'Glass'], ['solid', 'Solid'], ['outline', 'Outline']], 'glass')),
-        row('Corners', null, seg('radius', [['sharp', 'Sharp'], ['rounded', 'Rounded'], ['round', 'Round']], 'rounded'))),
+        row('Cards', null, seg('cardStyle', [['glass', 'Glass'], ['solid', 'Solid'], ['outline', 'Outline']], 'solid')),
+        row('Corners', null, seg('radius', [['sharp', 'Sharp'], ['rounded', 'Rounded'], ['round', 'Round']], 'sharp'))),
       h('div.group-title', 'Layout'),
       card(
         row('Size', 'Makes everything in the launcher bigger or smaller.', seg('uiScale', [[90, '90%'], [100, '100%'], [110, '110%'], [125, '125%']], 100, Number)),
-        row('Sidebar labels', 'Names next to the sidebar icons.', onOff('sidebarLabels', false))),
+        row('Sidebar labels', 'Names next to the sidebar icons.', onOff('sidebarLabels'))),
       h('div', h('button.btn.sm.ghost', { icon: 'refresh', onclick: async () => {
-        await save({ theme: 'midnight', accent: 'violet', background: 'aurora', glass: true, glassBlur: 16, cardStyle: 'glass', radius: 'rounded', uiScale: 100, sidebarLabels: false });
+        await save({ theme: 'stone', accent: 'grass', background: 'solid', homeScene: 'auto', glass: false, glassBlur: 16, cardStyle: 'solid', radius: 'sharp', uiScale: 100, sidebarLabels: true });
         show('appearance');
       } }, 'Back to the default look')));
   }
@@ -339,6 +361,8 @@ export function render(page) {
       case 'aurora': return 'radial-gradient(60% 80% at 20% 20%, color-mix(in srgb, var(--a1) 70%, transparent), transparent), radial-gradient(60% 80% at 80% 80%, color-mix(in srgb, var(--a2) 60%, transparent), transparent), var(--bg)';
       case 'stars': return 'radial-gradient(1.5px 1.5px at 20% 30%, #fff, transparent), radial-gradient(1.5px 1.5px at 60% 70%, var(--a2), transparent), radial-gradient(2px 2px at 80% 20%, var(--a1), transparent), radial-gradient(1px 1px at 40% 80%, #fff, transparent), radial-gradient(1px 1px at 88% 60%, #fff, transparent), var(--bg)';
       case 'grid': return 'linear-gradient(transparent 55%, color-mix(in srgb, var(--a1) 30%, transparent)), repeating-linear-gradient(90deg, color-mix(in srgb, var(--a1) 45%, transparent) 0 1px, transparent 1px 14px), var(--bg)';
+      case 'scene': return `linear-gradient(rgba(23, 24, 27, .35), rgba(23, 24, 27, .35)), url("${sceneUrl(sceneFor(s().homeScene))}") center / cover`;
+      case 'dirt': return 'linear-gradient(rgba(0, 0, 0, .7), rgba(0, 0, 0, .7)), url("img/blocks/tile_dirt.png") 0 0 / 32px 32px';
       case 'image': return 'linear-gradient(135deg, #475569, #1e293b 60%, #0f172a)';
       default: return 'var(--bg)';
     }

@@ -4,12 +4,13 @@ import { go, play } from '../router.js';
 import { openNewInstance } from '../newInstance.js';
 import { openProject } from '../project.js';
 import { openImport } from '../importDialog.js';
+import { sceneFor, sceneUrl } from '../scenes.js';
 
 function playButton(inst, { big = false } = {}) {
   const running = store.running.has(inst.id);
   const busy = store.taskFor(inst.id);
   if (big) {
-    const btn = h(`button.btn.primary.play${running ? '.stop' : ''}`, { onclick: (e) => { e.stopPropagation(); play(inst.id); } },
+    const btn = h(`button.btn.play${running ? '.stop' : ''}`, { onclick: (e) => { e.stopPropagation(); play(inst.id); } },
       icon(running ? 'stop' : 'play'), running ? 'Stop' : busy ? 'Preparing…' : 'Play');
     if (busy && !running) btn.prepend(h('i.spinner'));
     return btn;
@@ -50,11 +51,10 @@ function instanceCard(inst) {
   const card = h('div.inst-card', { dataset: { id: inst.id }, onclick: () => go('instance', { id: inst.id }) },
     h('div.top', instanceIcon(inst),
       h('div', { style: { minWidth: 0 } },
-        h('div.name', inst.name),
-        h('div.sub', inst.lastPlayed ? `Played ${fmtAgo(inst.lastPlayed)}` : 'Not played yet'))),
+        h('div.name', { title: inst.name }, inst.name),
+        h('div.sub', `${LOADER_NAMES[inst.loader] || inst.loader} ${inst.mcVersion}`))),
     h('div.meta',
-      h('span.tag', inst.mcVersion),
-      h('span.tag.accent', LOADER_NAMES[inst.loader] || inst.loader),
+      h('span.tag', { icon: 'clock' }, inst.lastPlayed ? fmtAgo(inst.lastPlayed) : 'Not played yet'),
       inst.boost ? h('span.tag.good', { icon: 'zap' }, 'Boosted') : null,
       updatesTag(inst)),
     h('div.task-slot'),
@@ -87,29 +87,25 @@ export function render(page) {
     heroSlot.classList.toggle('settled', drawnHero);
     drawnHero = true;
     const inst = store.instances[0];
+    const picture = { style: { backgroundImage: `url("${sceneUrl(sceneFor(store.settings?.homeScene))}")` } };
     if (!inst) {
-      heroSlot.appendChild(h('div.hero',
-        h('div.cubes', Array.from({ length: 9 }, (_, i) => h('i', { style: { '--i': i } }))),
-        h('div.eyebrow', 'Welcome to Nimbus'),
-        h('h1', 'Make your first instance'),
-        h('div.row', h('p', { style: { margin: 0, color: 'rgba(255,255,255,.75)', maxWidth: '520px' } },
-          'Pick any Minecraft version — from 2009 pre-classic to today\'s snapshots — with Fabric, Quilt, Forge or NeoForge.')),
-        h('div.row', h('button.btn.primary.play', { icon: 'plus', onclick: () => openNewInstance() }, 'Create instance'),
+      heroSlot.appendChild(h('div.hero', picture,
+        h('h1', 'Welcome to Nimbus'),
+        h('p', 'Make your first instance: any Minecraft version, from the 2009 classics to today\'s snapshots, with Fabric, Quilt, Forge or NeoForge.'),
+        h('div.row', h('button.btn.play', { icon: 'plus', onclick: () => openNewInstance() }, 'Create'),
           h('button.btn', { icon: 'package', onclick: () => go('browse', { type: 'modpack' }) }, 'Browse modpacks'))));
       return;
     }
-    const cubes = h('div.cubes', Array.from({ length: 9 }, (_, i) => h('i', { style: { '--i': i } })));
-    heroSlot.appendChild(h('div.hero',
-      cubes,
-      h('div.eyebrow', inst.lastPlayed ? 'Jump back in' : 'Ready when you are'),
-      h('div.row', instanceIcon(inst, 'xl'), h('div', h('h1', inst.name),
-        h('div.facts', { style: { marginTop: '8px' } },
-          h('span.tag', inst.mcVersion), h('span.tag.accent', LOADER_NAMES[inst.loader]),
-          h('span.tag', { icon: 'clock' }, fmtDuration(inst.playTime)),
-          inst.boost ? h('span.tag.good', { icon: 'zap' }, 'FPS boosted') : null))),
+    heroSlot.appendChild(h('div.hero', picture,
+      h('div.title', instanceIcon(inst, 'xl'), h('div', { style: { minWidth: 0 } },
+        h('div.facts',
+          h('span', `${LOADER_NAMES[inst.loader] || inst.loader} ${inst.mcVersion}`),
+          inst.playTime ? h('span', { icon: 'clock' }, `${fmtDuration(inst.playTime)}${/played$/.test(fmtDuration(inst.playTime)) ? '' : ' played'}`) : null,
+          inst.boost ? h('span.good', { icon: 'zap' }, 'FPS boosted') : null),
+        h('h1', inst.name))),
       h('div.row', playButton(inst, { big: true }),
         h('button.btn', { icon: 'sliders', onclick: () => go('instance', { id: inst.id }) }, 'Manage'),
-        !inst.boost ? h('button.btn.ghost', { icon: 'zap', onclick: () => go('boost', { id: inst.id }) }, 'Boost FPS') : null)));
+        !inst.boost ? h('button.btn', { icon: 'zap', onclick: () => go('boost', { id: inst.id }) }, 'Boost FPS') : null)));
   }
 
   let drawnGrid = false;

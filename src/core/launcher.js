@@ -30,21 +30,22 @@ const DEFAULT_SETTINGS = {
   onLaunch: 'hide', // hide | keep | close
   animations: true,
   splash: true,
-  accent: 'violet',
+  accent: 'grass',
   // appearance
-  theme: 'midnight', // midnight | void | nebula | ocean | forest | ember
-  customA1: '#7c5cff',
-  customA2: '#c084fc',
-  background: 'aurora', // aurora | stars | grid | solid | image
+  theme: 'stone', // stone | midnight | void | nebula | ocean | forest | ember
+  customA1: '#4ca93a',
+  customA2: '#8ddb6c',
+  background: 'solid', // scene | dirt | aurora | stars | grid | solid | image
   bgImage: null,
+  homeScene: 'auto', // the landscape on Home: auto (time of day and season) or one of look.js SCENES
   bgBlur: 8,
   bgDim: 45,
-  glass: true,
+  glass: false,
   glassBlur: 16,
-  cardStyle: 'glass', // glass | solid | outline
-  radius: 'rounded', // sharp | rounded | round
+  cardStyle: 'solid', // glass | solid | outline
+  radius: 'sharp', // sharp | rounded | round
   uiScale: 100,
-  sidebarLabels: false,
+  sidebarLabels: true,
   showCounter: true,
   showOtherCosmetics: true, // other Nimbus players' hats, pets, wings and auras in game
   replayClips: false, // record the game window so F8 can save the last seconds
@@ -76,7 +77,18 @@ const DEFAULT_SETTINGS = {
   gameMenuMotion: true,
   msClientId: '',
   clientToken: null,
+  lookVersion: 2,
 };
+
+// 2.0 looks different: anyone still on the old defaults moves along, a choice someone made stays
+const OLD_LOOK = { accent: 'violet', theme: 'midnight', customA1: '#7c5cff', customA2: '#c084fc', background: 'aurora', glass: true, cardStyle: 'glass', radius: 'rounded', sidebarLabels: false };
+
+function migrateLook(saved) {
+  if (saved.lookVersion >= 2) return saved;
+  const out = { ...saved, lookVersion: 2 };
+  for (const [key, was] of Object.entries(OLD_LOOK)) if (out[key] === was) delete out[key];
+  return out;
+}
 
 const LOG_KEEP = 3000;
 
@@ -103,9 +115,10 @@ class Launcher extends EventEmitter {
 
   async init() {
     for (const dir of [this.paths.instances, this.paths.cache]) await fsp.mkdir(dir, { recursive: true });
-    this.settings = { ...DEFAULT_SETTINGS, ...(await readJson(this.paths.settings, {})) };
-    if (!this.settings.clientToken) {
-      this.settings.clientToken = crypto.randomUUID();
+    const saved = await readJson(this.paths.settings, {});
+    this.settings = { ...DEFAULT_SETTINGS, ...migrateLook(saved) };
+    if (!this.settings.clientToken || saved.lookVersion !== this.settings.lookVersion) {
+      this.settings.clientToken ||= crypto.randomUUID();
       await writeJson(this.paths.settings, this.settings);
     }
     return this;
@@ -114,7 +127,7 @@ class Launcher extends EventEmitter {
   getSettings() { return { ...this.settings, dataDir: this.paths.root }; }
 
   async setSettings(patch) {
-    const allowed = Object.keys(DEFAULT_SETTINGS).filter((k) => k !== 'clientToken');
+    const allowed = Object.keys(DEFAULT_SETTINGS).filter((k) => k !== 'clientToken' && k !== 'lookVersion');
     for (const k of allowed) if (k in patch) this.settings[k] = patch[k];
     this.settings.concurrency = Math.max(2, Math.min(64, Number(this.settings.concurrency) || 16));
     await writeJson(this.paths.settings, this.settings);

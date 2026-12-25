@@ -1,10 +1,13 @@
+@font-face { font-family: 'Jersey 15'; src: url('../fonts/jersey-15-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Inter'; font-weight: 100 900; src: url('../fonts/inter-latin-wght-normal.woff2') format('woff2'); }
 :root {
-  --a1: #7c5cff;
-  --a2: #c084fc;
+  --a1: #4ca93a;
+  --a2: #8ddb6c;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   color-scheme: dark;
 }
+:root[data-accent='violet'] { --a1: #7c5cff; --a2: #c084fc; }
 :root[data-accent='emerald'] { --a1: #10b981; --a2: #5eead4; }
 :root[data-accent='sky'] { --a1: #3b82f6; --a2: #22d3ee; }
 :root[data-accent='rose'] { --a1: #f43f5e; --a2: #fb923c; }
@@ -13,14 +16,13 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
-body { display: grid; place-items: center; font: 13px/1.4 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif; color: #eceef6; -webkit-font-smoothing: antialiased; cursor: default; }
+body { display: grid; place-items: center; font: 13px/1.4 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif; color: #f3f4f6; -webkit-font-smoothing: antialiased; cursor: default; }
 
 .card {
-  position: relative; width: calc(100% - 24px); height: calc(100% - 24px); border-radius: 26px; overflow: hidden;
+  position: relative; width: calc(100% - 24px); height: calc(100% - 24px); border-radius: 6px; overflow: hidden;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
-  background: radial-gradient(120% 90% at 50% 30%, color-mix(in srgb, var(--a1) 22%, #0b0d14) 0%, #0b0d14 62%);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 20px 50px -10px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  background: linear-gradient(180deg, rgba(14, 16, 18, 0.15), rgba(14, 16, 18, 0.35) 45%, rgba(14, 16, 18, 0.93) 82%), #22384a var(--scene, none) 72% 60% / cover no-repeat;
+  box-shadow: inset 0 0 0 2px #0c0d0e, inset 0 0 0 3px rgba(255, 255, 255, 0.14), 0 14px 34px rgba(0, 0, 0, 0.55);
   animation: card-in 0.6s var(--spring) both;
 }
 .card.leaving { animation: card-out 0.32s ease-in both; }
@@ -50,7 +52,7 @@ body { display: grid; place-items: center; font: 13px/1.4 'Inter', 'Segoe UI Var
 
 /* spinning 3D cube */
 .stage { position: relative; width: 120px; height: 118px; perspective: 600px; display: grid; place-items: center; margin-top: -6px; }
-.halo { position: absolute; width: 180px; height: 180px; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--a1) 45%, transparent) 0%, transparent 65%); animation: breathe 3s ease-in-out infinite; }
+.halo { position: absolute; width: 180px; height: 180px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, 0.32) 0%, transparent 62%); animation: breathe 3s ease-in-out infinite; }
 @keyframes breathe { 0%, 100% { transform: scale(0.9); opacity: 0.7; } 50% { transform: scale(1.08); opacity: 1; } }
 /* the Nimbus logo in 3D: a spinning block inside a tilted halo ring */
 .scene { position: relative; width: 56px; height: 56px; transform-style: preserve-3d; animation: bob 2.4s ease-in-out infinite; }
@@ -58,23 +60,13 @@ body { display: grid; place-items: center; font: 13px/1.4 'Inter', 'Segoe UI Var
 .cube { position: absolute; inset: 0; transform-style: preserve-3d; transform: rotateX(-28deg) rotateY(40deg); animation: spin 6s linear infinite; }
 @keyframes spin { from { transform: rotateX(-28deg) rotateY(0deg); } to { transform: rotateX(-28deg) rotateY(360deg); } }
 @keyframes bob { 0%, 100% { translate: 0 -4px; } 50% { translate: 0 5px; } }
-.face { position: absolute; inset: 0; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.35); backface-visibility: hidden; }
-.face.front { transform: translateZ(28px); background: linear-gradient(160deg, #b69cff, #7043f0); }
-.face.back { transform: rotateY(180deg) translateZ(28px); background: linear-gradient(160deg, #b69cff, #7043f0); }
-.face.right { transform: rotateY(90deg) translateZ(28px); background: linear-gradient(160deg, #6d3df0, #3a168f); }
-.face.left { transform: rotateY(-90deg) translateZ(28px); background: linear-gradient(160deg, #6d3df0, #3a168f); }
-.face.top { transform: rotateX(90deg) translateZ(28px); background: linear-gradient(rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.7)) center / 48% 48% no-repeat, linear-gradient(135deg, #ffffff, #d9ccff); }
-.face.bottom { transform: rotateX(-90deg) translateZ(28px); background: #2a1070; }
-/* lies level with the block's top face, tilted like the logo; the gradient runs round it */
-.ring {
-  position: absolute; left: 50%; top: 50%; width: 136px; height: 136px; margin: -68px 0 0 -68px; border-radius: 50%;
-  background: conic-gradient(from 0deg, #22d3ee, #a78bfa, #f472b6, #a78bfa, #22d3ee);
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 8px), #000 calc(100% - 7px));
-  mask: radial-gradient(farthest-side, transparent calc(100% - 8px), #000 calc(100% - 7px));
-  transform: translateY(6px) rotateZ(-16deg) rotateX(64deg);
-  animation: orbit 4s linear infinite;
-}
-@keyframes orbit { from { transform: translateY(6px) rotateZ(-16deg) rotateX(64deg) rotateZ(0deg); } to { transform: translateY(6px) rotateZ(-16deg) rotateX(64deg) rotateZ(360deg); } }
+.face { position: absolute; inset: 0; background: #7a5540 center / 100% 100%; image-rendering: pixelated; backface-visibility: hidden; }
+.face.front { transform: translateZ(28px); background-image: url('../img/blocks/tile_grass_side.png'); }
+.face.back { transform: rotateY(180deg) translateZ(28px); background-image: url('../img/blocks/tile_grass_side.png'); }
+.face.right { transform: rotateY(90deg) translateZ(28px); background-image: linear-gradient(rgba(0, 0, 0, 0.32), rgba(0, 0, 0, 0.32)), url('../img/blocks/tile_grass_side.png'); }
+.face.left { transform: rotateY(-90deg) translateZ(28px); background-image: linear-gradient(rgba(0, 0, 0, 0.32), rgba(0, 0, 0, 0.32)), url('../img/blocks/tile_grass_side.png'); }
+.face.top { transform: rotateX(90deg) translateZ(28px); background-image: url('../img/blocks/tile_grass_top.png'); }
+.face.bottom { transform: rotateX(-90deg) translateZ(28px); background-image: url('../img/blocks/tile_dirt.png'); }
 .spark { position: absolute; background: #fff; clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); animation: twinkle 2.2s ease-in-out infinite; }
 .spark.big { width: 18px; height: 18px; top: 2px; right: -14px; }
 .spark.small { width: 11px; height: 11px; top: 26px; left: -12px; background: #c4f1ff; animation-delay: -1.1s; }
@@ -83,33 +75,25 @@ body { display: grid; place-items: center; font: 13px/1.4 'Inter', 'Segoe UI Var
 @keyframes shadow { 0%, 100% { transform: scale(1.1); opacity: 0.55; } 50% { transform: scale(0.85); opacity: 0.35; } }
 
 /* wordmark */
-.word { display: flex; gap: 3px; margin-top: 10px; font-weight: 900; font-size: 34px; letter-spacing: 2px; line-height: 1; }
-.word span {
-  background: linear-gradient(90deg, var(--a1), var(--a2), #fff, var(--a2), var(--a1)); background-size: 400% 100%;
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-  animation: drop 0.7s var(--spring) both, shimmer 3.2s linear infinite;
-}
-.word span:nth-child(1) { animation-delay: 0.10s, 0s; }
-.word span:nth-child(2) { animation-delay: 0.16s, 0s; }
-.word span:nth-child(3) { animation-delay: 0.22s, 0s; }
-.word span:nth-child(4) { animation-delay: 0.28s, 0s; }
-.word span:nth-child(5) { animation-delay: 0.34s, 0s; }
-.word span:nth-child(6) { animation-delay: 0.40s, 0s; }
+.word { display: flex; gap: 1px; margin-top: 8px; font: 56px/0.9 'Jersey 15', 'Inter', sans-serif; letter-spacing: 1px; }
+.word span { color: #fff; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.5); animation: drop 0.7s var(--spring) both; }
+.word span:nth-child(1) { animation-delay: 0.10s; }
+.word span:nth-child(2) { animation-delay: 0.16s; }
+.word span:nth-child(3) { animation-delay: 0.22s; }
+.word span:nth-child(4) { animation-delay: 0.28s; }
+.word span:nth-child(5) { animation-delay: 0.34s; }
+.word span:nth-child(6) { animation-delay: 0.40s; }
 @keyframes drop { from { opacity: 0; transform: translateY(16px) scale(0.8); } to { opacity: 1; transform: none; } }
-@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0% 0; } }
-.sub { margin-top: 6px; font-size: 11px; font-weight: 700; letter-spacing: 6px; color: #8b90a5; padding-left: 6px; animation: fade 0.6s 0.5s both; }
-.instance { margin-top: 16px; font-size: 12.5px; color: #b6bacb; animation: fade 0.6s 0.6s both; }
+.instance { margin-top: 16px; font-size: 13.5px; font-weight: 600; color: #f3f4f6; text-shadow: 0 1px 2px #000; animation: fade 0.6s 0.6s both; }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 
 /* status */
 .status { width: 66%; margin-top: 18px; animation: fade 0.6s 0.7s both; }
-.status .row { display: flex; justify-content: space-between; font-size: 12px; color: #8b90a5; margin-bottom: 7px; }
+.status .row { display: flex; justify-content: space-between; font-size: 12px; color: #d3d6db; margin-bottom: 7px; }
 .status .row span:first-child { transition: opacity 0.2s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 85%; }
 .status .row span.swap { opacity: 0; }
-.bar { position: relative; height: 5px; border-radius: 99px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
-.bar i { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 99px; background: linear-gradient(90deg, var(--a1), var(--a2)); transition: width 0.35s var(--ease); box-shadow: 0 0 12px color-mix(in srgb, var(--a2) 70%, transparent); }
-.bar i::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent); animation: sweep 1.3s linear infinite; }
-@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+.bar { position: relative; height: 12px; background: #131416; box-shadow: 0 0 0 2px #0c0d0e; overflow: hidden; }
+.bar i { position: absolute; inset: 0 auto 0 0; width: 0; background: #3f9a35; box-shadow: inset 0 3px 0 #6ec75f, inset 0 -3px 0 #24601c; transition: width 0.35s var(--ease); }
 .bar.indeterminate i { width: 32% !important; animation: indet 1.25s var(--ease) infinite; }
 @keyframes indet { from { left: -32%; } to { left: 100%; } }
 
@@ -117,26 +101,26 @@ body { display: grid; place-items: center; font: 13px/1.4 'Inter', 'Segoe UI Var
 
 /* Cloud Hop, the minigame for the wait */
 .play {
-  display: inline-flex; align-items: center; gap: 7px; margin-top: 16px; padding: 6px 13px 6px 10px; border-radius: 99px; cursor: pointer;
-  font: inherit; font-size: 11.5px; font-weight: 600; color: #e9e5ff;
-  background: color-mix(in srgb, var(--a1) 22%, rgba(255, 255, 255, 0.04)); border: 1px solid color-mix(in srgb, var(--a2) 40%, transparent);
-  animation: fade 0.6s 1.2s both; transition: transform 0.15s var(--spring), background 0.15s;
+  display: inline-flex; align-items: center; gap: 7px; margin-top: 16px; padding: 7px 14px 8px 12px; border: 0; border-radius: 3px; cursor: pointer;
+  font: inherit; font-size: 12px; font-weight: 600; color: #fff; background: #363a40; box-shadow: inset 0 1px 0 #5a6069, inset 0 -2px 0 #1d2023, 0 0 0 1px #0c0d0e;
+  animation: fade 0.6s 1.2s both;
 }
-.play:hover { transform: translateY(-1px) scale(1.03); background: color-mix(in srgb, var(--a1) 36%, rgba(255, 255, 255, 0.04)); }
+.play:hover { background: #444950; }
 .play i { width: 0; height: 0; border-left: 8px solid var(--a2); border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
 .game, .hide { display: none; }
 .hide {
-  position: absolute; top: 14px; right: 14px; z-index: 2; padding: 3px 10px; border-radius: 99px; cursor: pointer;
+  position: absolute; top: 14px; right: 14px; z-index: 2; padding: 3px 10px; border-radius: 3px; cursor: pointer;
   font: inherit; font-size: 10.5px; font-weight: 600; color: #d6d8e4; background: rgba(10, 8, 30, 0.6); border: 1px solid rgba(255, 255, 255, 0.14);
 }
 .hide:hover { background: rgba(10, 8, 30, 0.85); }
 body.playing .card { justify-content: flex-start; padding-top: 8px; }
-body.playing .stage, body.playing .word, body.playing .sub, body.playing .play, body.playing .hint, body.playing .particles { display: none; }
+body.playing .stage, body.playing .word, body.playing .play, body.playing .hint, body.playing .particles { display: none; }
 body.playing .game { display: block; animation: fade 0.3s both; }
 body.playing .hide { display: block; }
-body.playing .instance { margin-top: 12px; animation: none; }
-body.playing .status { width: 80%; margin-top: 10px; animation: none; }
-.hop { display: block; border-radius: 19px 19px 8px 8px; cursor: pointer; image-rendering: pixelated; }
+body.playing .instance { margin-top: 6px; animation: none; }
+body.playing .status { width: 80%; margin: 4px 0 8px; animation: none; }
+body.playing .bar { height: 8px; }
+.hop { display: block; border-radius: 2px; cursor: pointer; image-rendering: pixelated; }
 body.ready .status .row span:first-child { color: #86efac; }
 /* the OS asks for less motion (Windows: Animation effects off), unless Settings say animate anyway */
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion='always']) *, :root:not([data-motion='always']) *::before, :root:not([data-motion='always']) *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; } }
@@ -144,9 +128,8 @@ body.ready .status .row span:first-child { color: #86efac; }
 /* options from Settings → Animations */
 :root[data-particles='off'] .particles { display: none; }
 :root[data-style='minimal'] .stage { display: none; }
-:root[data-style='minimal'] .word { font-size: 46px; margin-top: 18px; }
-:root[data-style='minimal'] .sub { margin-bottom: 18px; }
-:root[data-style='minimal'] .instance { font-size: 15px; }
+:root[data-style='minimal'] .word { font-size: 72px; margin-top: 18px; }
+:root[data-style='minimal'] :root[data-style='minimal'] .instance { font-size: 15px; }
 body.still *, body.still *::before, body.still *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
 
 /* ---- animation styles (Settings → Animations → Launch splash) ---- */
@@ -219,6 +202,5 @@ body.still *, body.still *::before, body.still *::after { animation-duration: 0.
 @keyframes flip-shadow { 0%, 28%, 72%, 100% { transform: scale(1.1); opacity: 0.55; } 50% { transform: scale(0.7); opacity: 0.3; } }
 
 /* still: the logo, not moving */
-:root[data-style='still'] .scene, :root[data-style='still'] .ring, :root[data-style='still'] .shadow, :root[data-style='still'] .spark { animation: none; }
+:root[data-style='still'] .scene, :root[data-style='still'] .shadow, :root[data-style='still'] .spark { animation: none; }
 :root[data-style='still'] .cube { animation: none; transform: rotateX(-28deg) rotateY(40deg); }
-:root[data-style='still'] .ring { transform: translateY(6px) rotateZ(-16deg) rotateX(64deg); }

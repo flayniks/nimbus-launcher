@@ -3,6 +3,7 @@
 // look.css keys off; the starfield, the tilt and the speed dial need a little code.
 import { h } from './ui.js';
 import { api, store } from './store.js';
+import { sceneFor, sceneUrl } from './scenes.js';
 
 let speed = 1;
 let backdropKind = null;
@@ -11,21 +12,21 @@ let stars = null;
 
 export function applyLook(s = {}) {
   const root = document.documentElement;
-  root.dataset.theme = s.theme || 'midnight';
+  root.dataset.theme = s.theme || 'stone';
   if (s.accent === 'custom') {
     root.dataset.accent = 'custom';
-    root.style.setProperty('--a1', s.customA1 || '#7c5cff');
-    root.style.setProperty('--a2', s.customA2 || '#c084fc');
+    root.style.setProperty('--a1', s.customA1 || '#4ca93a');
+    root.style.setProperty('--a2', s.customA2 || '#8ddb6c');
   } else {
-    root.dataset.accent = s.accent || 'violet';
+    root.dataset.accent = s.accent || 'grass';
     root.style.removeProperty('--a1');
     root.style.removeProperty('--a2');
   }
-  root.dataset.radius = s.radius || 'rounded';
-  root.dataset.glass = s.glass === false ? 'off' : 'on';
+  root.dataset.radius = s.radius || 'sharp';
+  root.dataset.glass = s.glass ? 'on' : 'off';
   root.style.setProperty('--glass-blur', `${Number(s.glassBlur ?? 16)}px`);
-  root.dataset.cards = s.cardStyle || 'glass';
-  root.dataset.sidebar = s.sidebarLabels ? 'labels' : 'icons';
+  root.dataset.cards = s.cardStyle || 'solid';
+  root.dataset.sidebar = s.sidebarLabels === false ? 'icons' : 'labels';
   root.dataset.transition = s.pageTransition || 'rise';
   root.dataset.stagger = s.stagger === false ? 'off' : 'on';
   root.dataset.hover = s.hoverEffect || 'lift';
@@ -44,8 +45,8 @@ export function applyLook(s = {}) {
 async function drawBackdrop(s) {
   const host = document.getElementById('backdrop');
   if (!host) return;
-  const kind = s.background || 'aurora';
-  const image = kind === 'image' ? s.bgImage : null;
+  const kind = s.background || 'solid';
+  const image = kind === 'image' ? s.bgImage : kind === 'scene' ? sceneFor(s.homeScene) : null;
   host.style.setProperty('--bg-blur', `${Number(s.bgBlur ?? 8)}px`);
   host.style.setProperty('--bg-dim', String((Number(s.bgDim ?? 45)) / 100));
   if (kind === backdropKind && image === backdropImage) {
@@ -63,6 +64,10 @@ async function drawBackdrop(s) {
     host.append(h('div.aurora', { style: { opacity: '0.55' } }, h('i'), h('i')), canvas);
     stars = starfield(canvas);
     stars.motion = s.bgMotion !== false;
+  } else if (kind === 'scene') {
+    host.append(h('div.scenery', { style: { backgroundImage: `url("${sceneUrl(image)}")` } }), h('div.scenery-dim'));
+  } else if (kind === 'dirt') {
+    host.append(h('div.dirtwall'));
   } else if (kind === 'grid') {
     host.append(h('div.gridfloor', h('div.sun'), h('div.plane')));
   } else if (kind === 'image' && image) {
@@ -85,7 +90,7 @@ function starfield(canvas) {
   const state = { motion: true, stop: () => { cancelAnimationFrame(raf); window.removeEventListener('resize', size); } };
   const colors = () => {
     const cs = getComputedStyle(document.documentElement);
-    return [cs.getPropertyValue('--a1').trim() || '#7c5cff', cs.getPropertyValue('--a2').trim() || '#c084fc', '#ffffff'];
+    return [cs.getPropertyValue('--a1').trim() || '#4ca93a', cs.getPropertyValue('--a2').trim() || '#8ddb6c', '#ffffff'];
   };
   function size() {
     const r = window.devicePixelRatio || 1;

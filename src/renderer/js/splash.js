@@ -66,6 +66,7 @@
       const root = document.documentElement;
       if (u.look.a1) root.style.setProperty('--a1', u.look.a1);
       if (u.look.a2) root.style.setProperty('--a2', u.look.a2);
+      import('./scenes.js').then((m) => root.style.setProperty('--scene', `url("${new URL(m.sceneUrl(m.sceneFor(u.look.scene)), location.href)}")`)).catch(() => {});
       root.dataset.particles = u.look.particles ? 'on' : 'off';
       root.dataset.motion = u.look.motionAlways ? 'always' : 'system';
       root.dataset.style = !u.look.style || u.look.style === 'cube' ? 'spin' : u.look.style;

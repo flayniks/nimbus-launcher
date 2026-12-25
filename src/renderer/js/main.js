@@ -20,16 +20,19 @@ import { showDoctor } from './doctor.js';
 registerPages({ home, browse, boost, accounts, settings, instance, skins, friends: friendsPage, cosmetics: cosmeticsPage, servers: serversPage, gallery: galleryPage, admin: adminPage });
 
 const NAV = [
+  { group: 'Play' },
   { page: 'home', icon: 'home', label: 'Home' },
-  { page: 'browse', icon: 'compass', label: 'Browse mods & packs' },
+  { page: 'browse', icon: 'compass', label: 'Browse' },
+  { page: 'servers', icon: 'server', label: 'Servers' },
   { page: 'boost', icon: 'zap', label: 'FPS Boost' },
+  { group: 'You' },
   { page: 'skins', icon: 'shirt', label: 'Skins & capes' },
   { page: 'cosmetics', icon: 'sparkles', label: 'Cosmetics' },
-  { page: 'servers', icon: 'server', label: 'Servers' },
-  { page: 'gallery', icon: 'image', label: 'Gallery' },
   { page: 'friends', icon: 'users', label: 'Friends' },
-  { page: 'admin', icon: 'lock', label: 'Admin', admin: true },
+  { page: 'gallery', icon: 'image', label: 'Gallery' },
+  { group: 'Nimbus' },
   { page: 'settings', icon: 'settings', label: 'Settings' },
+  { page: 'admin', icon: 'lock', label: 'Admin', admin: true },
 ];
 
 // ---------------------------------------------------------------- task dock
@@ -218,19 +221,21 @@ function renderAccountChip() {
   const chip = document.querySelector('.account-chip');
   const acc = store.activeAccount();
   clear(chip);
+  const pic = h('div.pic');
   if (acc) {
-    const img = h('img', { src: `https://mc-heads.net/avatar/${acc.uuid}/64`, alt: acc.name });
+    const img = h('img', { src: `https://mc-heads.net/avatar/${acc.uuid}/64`, alt: '' });
     img.onerror = () => img.replaceWith(h('div.ph', icon('user')));
     // draw the head from the real skin when we have it; the avatar service can lag behind a change
     if (acc.skin) api.skins.texture(acc.skin).then((t) => skinHead(t, 64)).then((src) => { img.src = src; }).catch(() => {});
-    chip.append(img, h(`i.dot${acc.needsLogin ? '.off' : ''}`));
+    pic.append(img, h(`i.dot${acc.needsLogin ? '.off' : ''}`));
+    chip.append(pic, h('div.who', h('b', acc.name), h('span', acc.needsLogin ? 'Sign in again' : 'Switch account')));
     chip.title = acc.name;
   } else {
-    chip.append(h('div.ph', icon('user')), h('i.dot.off'));
+    pic.append(h('div.ph', icon('user')), h('i.dot.off'));
+    chip.append(pic, h('div.who', h('b', 'Sign in'), h('span', 'With Microsoft')));
     chip.title = 'Sign in';
   }
 }
-
 
 function buildShell() {
   const app = document.getElementById('app');
@@ -256,7 +261,7 @@ function buildShell() {
         h('button.close', { icon: 'x', title: 'Close', onclick: () => api.app.close() }))),
     h('nav.sidebar',
       h('i.nav-pill'),
-      NAV.map((n) => h('button.nav-item', { dataset: { page: n.page }, hidden: Boolean(n.admin), onclick: () => go(n.page) }, icon(n.icon), h('span.tip', n.label))),
+      NAV.map((n) => (n.group ? h('div.nav-group', n.group) : h('button.nav-item', { dataset: { page: n.page }, hidden: Boolean(n.admin), onclick: () => go(n.page) }, icon(n.icon), h('span.tip', n.label)))),
       h('div.grow'),
       h('button.account-chip', { onclick: () => go('accounts') })),
     h('main#view'),

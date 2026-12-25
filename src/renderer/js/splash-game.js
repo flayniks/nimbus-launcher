@@ -24,8 +24,8 @@
   let bits = [];
   let clouds = [];
   let groundX = 0;
-  let a1 = '#7c5cff';
-  let a2 = '#c084fc';
+  let a1 = '#4ca93a';
+  let a2 = '#8ddb6c';
 
   try { best = Number(localStorage.getItem(BEST_KEY)) || 0; } catch { best = 0; }
 
@@ -191,17 +191,15 @@
     ctx.save();
     if (shake > 0) ctx.translate(rnd(-4, 4) * shake * 3, rnd(-4, 4) * shake * 3);
     const sky = ctx.createLinearGradient(0, 0, 0, H);
-    sky.addColorStop(0, '#171336');
-    sky.addColorStop(1, '#2b2560');
+    sky.addColorStop(0, '#4f86bd');
+    sky.addColorStop(1, '#a9cbe6');
     ctx.fillStyle = sky;
     ctx.fillRect(-10, -10, W + 20, H + 20);
-    // stars and far hills
-    ctx.fillStyle = 'rgba(255,255,255,.5)';
-    for (let i = 0; i < 24; i++) ctx.fillRect((i * 97 + 13) % W, (i * 53) % 110, 2, 2);
-    ctx.fillStyle = 'rgba(124, 92, 255, .18)';
-    for (let i = 0; i < 6; i++) ctx.fillRect(((i * 90 - t * 12) % (W + 90) + W + 90) % (W + 90) - 90, H - GROUND - 40 - (i % 3) * 14, 90, 60);
+    // far hills
+    ctx.fillStyle = 'rgba(58, 104, 76, .55)';
+    for (let i = 0; i < 6; i++) ctx.fillRect(((i * 90 - t * 12) % (W + 90) + W + 90) % (W + 90) - 90, H - GROUND - 40 - (i % 3) * 14, 90, 80);
     for (const c of clouds) {
-      ctx.fillStyle = 'rgba(230, 228, 255, .16)';
+      ctx.fillStyle = 'rgba(255, 255, 255, .8)';
       ctx.fillRect(Math.round(c.x), Math.round(c.y), c.w, 10);
       ctx.fillRect(Math.round(c.x) + 8, Math.round(c.y) - 6, c.w - 16, 6);
     }

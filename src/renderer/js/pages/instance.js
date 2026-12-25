@@ -1,4 +1,4 @@
-import { h, icon, clear, instanceIcon, fmtAgo, fmtDuration, fmtBytes, LOADER_NAMES, fail, ok, info, confirmDialog, segmented, toggle, rangeFill, liveProgress, taskProgress } from '../ui.js';
+import { modal, BLOCKS, blockUrl, blockFor, h, icon, clear, instanceIcon, fmtAgo, fmtDuration, fmtBytes, LOADER_NAMES, fail, ok, info, confirmDialog, segmented, toggle, rangeFill, liveProgress, taskProgress } from '../ui.js';
 import { api, store } from '../store.js';
 import { go, play } from '../router.js';
 import { examine } from '../doctor.js';
@@ -31,9 +31,9 @@ export function render(page, params) {
     drawnHead = true;
     const running = store.running.has(inst.id);
     const task = store.taskFor(inst.id);
-    const playBtn = h(`button.btn.primary.play${running ? '.stop' : ''}`, { onclick: () => play(inst.id) },
+    const playBtn = h(`button.btn.play${running ? '.stop' : ''}`, { onclick: () => play(inst.id) },
       task && !running ? h('i.spinner') : icon(running ? 'stop' : 'play'), running ? 'Stop' : task ? 'Preparing…' : 'Play');
-    clear(head).appendChild(h('div.inst-head', instanceIcon(inst, 'xl'),
+    clear(head).appendChild(h('div.inst-head', h('button.icon-btn', { title: 'Change the icon', onclick: pickIcon }, instanceIcon(inst, 'xl')),
       h('div.info',
         h('h1', inst.name),
         h('div.facts',
@@ -47,6 +47,24 @@ export function render(page, params) {
         h('button.btn.icon', { icon: 'folder', title: 'Open folder', onclick: () => api.instances.open(inst.id).catch((e) => fail('Could not open folder', e)) }),
         h('button.btn.icon', { icon: 'zap', title: 'FPS Boost', onclick: () => go('boost', { id: inst.id }) }),
         playBtn)));
+  }
+
+  /** Any block, or a pack's own picture when it came with one. */
+  function pickIcon() {
+    const own = inst.modpack?.icon || (inst.icon && !inst.icon.startsWith('block:') ? inst.icon : null);
+    const grid = h('div.block-grid');
+    const m = modal({ title: 'Pick an icon', body: grid });
+    const choose = async (value) => {
+      try {
+        inst = await api.instances.update(inst.id, { icon: value });
+        drawHead();
+        m.close();
+        store.refreshInstances().catch(() => {});
+      } catch (err) { fail('Could not change the icon', err); }
+    };
+    const now = inst.icon && !inst.icon.startsWith('block:') ? null : blockFor(inst);
+    if (own) grid.appendChild(h(`button${now ? '' : '.on'}`, { title: 'The pack\'s picture', onclick: () => choose(own) }, h('img', { src: own, alt: '' })));
+    for (const id of BLOCKS) grid.appendChild(h(`button${id === now ? '.on' : ''}`, { title: id.replace(/_/g, ' '), onclick: () => choose(`block:${id}`) }, h('img', { src: blockUrl(id), alt: id })));
   }
 
   // one progress card per task, updated in place (rebuilding it on every tick made it flicker)

@@ -1489,3 +1489,30 @@ test('player models: 50 in the shop, 50,000 coins each (Verity more), with power
   const prices = (await import('../website/lib/cosmetic-prices.mjs')).default;
   for (const m of models) assert.equal(prices[m.id], m.price, `${m.id} on the service`);
 });
+
+test('the 2.0 look: old defaults move along once, choices people made stay', async () => {
+  const { Launcher } = require('../src/core/launcher');
+  const open = async (saved) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nimbus-look-'));
+    if (saved) fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(saved));
+    const l = new Launcher({ root: dir });
+    await l.init();
+    return { l, s: l.getSettings(), dir };
+  };
+  const old = { accent: 'violet', theme: 'midnight', background: 'aurora', glass: true, cardStyle: 'glass', radius: 'rounded', sidebarLabels: false, clientToken: 'keep' };
+
+  const fresh = (await open()).s;
+  const moved = await open(old);
+  for (const k of ['accent', 'theme', 'background', 'glass', 'cardStyle', 'radius', 'sidebarLabels', 'homeScene']) assert.equal(moved.s[k], fresh[k], k);
+  assert.equal(moved.s.accent, 'grass');
+  assert.equal(moved.s.clientToken, 'keep');
+
+  const mine = (await open({ ...old, accent: 'rose', theme: 'ocean', background: 'image', bgImage: 'x.png' })).s;
+  assert.deepEqual([mine.accent, mine.theme, mine.background, mine.bgImage], ['rose', 'ocean', 'image', 'x.png']);
+
+  // going back to an old look later is a choice, so the next start keeps it
+  await moved.l.setSettings({ accent: 'violet', theme: 'midnight', lookVersion: 0 });
+  const again = new Launcher({ root: moved.dir });
+  await again.init();
+  assert.deepEqual([again.getSettings().accent, again.getSettings().theme, again.getSettings().lookVersion], ['violet', 'midnight', 2]);
+});

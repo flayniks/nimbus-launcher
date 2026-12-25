@@ -130,7 +130,7 @@ export function render(page, params = {}) {
 
   function drawActions() {
     clear(actions);
-    const go1 = h('button.btn.primary.play', { icon: 'zap' }, inst.boost ? 'Re-apply boost' : 'Boost now');
+    const go1 = h('button.btn.play.wide', { icon: 'zap' }, inst.boost ? 'Re-apply boost' : 'Boost now');
     go1.onclick = async () => {
       go1.disabled = true;
       go1.replaceChildren(h('i.spinner'), 'Boosting…');

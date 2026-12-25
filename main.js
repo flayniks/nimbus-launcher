@@ -68,7 +68,7 @@ function createWindow() {
     show: false,
     frame: mac,
     titleBarStyle: mac ? 'hiddenInset' : undefined,
-    backgroundColor: '#0b0d14',
+    backgroundColor: '#17181b',
     title: 'Nimbus Launcher',
     icon: path.join(__dirname, 'build', 'icon.png'),
     webPreferences: {
@@ -119,6 +119,7 @@ class LaunchSplash {
       look: {
         a1: settings.accent === 'custom' ? settings.customA1 : null,
         a2: settings.accent === 'custom' ? settings.customA2 : null,
+        scene: settings.homeScene,
         particles: settings.splashParticles !== false,
         style: settings.splashStyle === 'cube' ? 'spin' : settings.splashStyle || 'spin',
         still: settings.animations === false,
