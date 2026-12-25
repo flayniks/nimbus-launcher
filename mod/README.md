@@ -2,7 +2,7 @@
 
 The mod that ships inside Nimbus Launcher. It replaces Minecraft's red Mojang loading screen with an animated Nimbus one, puts a small Nimbus badge on the title screen, and adds the **Nimbus Menu** and **Skins & Capes** to the title screen and the pause menu.
 
-It runs on Fabric, Quilt, Forge and NeoForge. The launcher puts it into every instance with a mod loader on Minecraft 1.20–1.21.11 and 26.x before each launch. If it gets disabled or deleted, it comes back on the next launch.
+It runs on Fabric, Quilt, Forge and NeoForge. The launcher puts it into every instance with a mod loader on Minecraft 1.14–1.21.11 and 26.x before each launch. If it gets disabled or deleted, it comes back on the next launch.
 
 The menus and the loading screen use the launcher's look: its landscape, a turning grass block, its accent colour (`-Dnimbus.scene`, `-Dnimbus.accent`) and the same square buttons and icons (`Ui`, `NimbusArt`). The pictures are drawn by `tools/art/gui.py` and `tools/art/wordmark.mjs`; everything else is filled rectangles and text.
 
@@ -73,12 +73,14 @@ The loading screen times its fades with vanilla's `Util.getMillis()`, never `Sys
 
 There is no Fabric API, no Forge event and no NeoForge class in the code: everything hangs on Mixins, which all four loaders run. What differs is the metadata and the names.
 
-- **Metadata.** Both jars carry `fabric.mod.json`, `META-INF/mods.toml`, `META-INF/neoforge.mods.toml` and a `MixinConfigs` manifest line. `loader/ForgeEntry` and `loader/NeoForgeEntry` are the empty `@Mod` classes those two want (compiled against the two-line stubs in `stubs/`).
+- **Metadata.** Every jar carries `fabric.mod.json`, `META-INF/mods.toml` and a `MixinConfigs` manifest line, the newer two `META-INF/neoforge.mods.toml` too. `loader/ForgeEntry` and `loader/NeoForgeEntry` are the empty `@Mod` classes those two want (compiled against the two-line stubs in `stubs/`).
 - **26.x** isn't obfuscated, so the same jar runs everywhere. It's compiled for Java 21 and against Mixin 0.8.7, because Forge's Mixin reads neither Java 25 classes nor the newer annotation format.
-- **1.20–1.21.11** is built with Fabric's intermediary names (`method_1753`). Forge and NeoForge name Minecraft's code with Mojang's names, and Forge up to 1.20.4 (with NeoForge 1.20.1) with its own SRG ones (`m_280421_`). `tools/names.mjs` works out what each name the jar uses is called in every version, from Fabric's intermediary, Mojang's mappings and Forge's MCPConfig, into `resources/mods/names.json`. When the launcher puts the mod in a Forge or NeoForge instance, `src/core/modnames.js` rewrites the names in the class files and keeps the result in its cache.
-- Forge up to 1.20.4 draws the HUD in a class of its own (`ForgeGui`), which `ForgeHudMixin` hooks by name.
+- **1.14–1.21.11** is built with Fabric's intermediary names (`method_1753`), in one jar for 1.20–1.21.11 and eight before that (1.14, 1.15, 1.16, 1.17, 1.18, 1.19–1.19.2, 1.19.3, 1.19.4). NeoForge and newer Forges name Minecraft's code with Mojang's names; Forge up to 1.20.4 (with NeoForge 1.20.1) has its own SRG ones for methods and fields (`m_280421_`), and before 1.17 (`func_228181_a_`) for classes too. `tools/names.mjs` works out what each name a jar uses is called in every version, from Fabric's intermediary, Mojang's mappings and Forge's MCPConfig, into `resources/mods/names.json`. When the launcher puts the mod in a Forge or NeoForge instance, `src/core/modnames.js` rewrites the names in the class files and keeps the result in its cache.
+- Forge up to 1.20.4 draws the HUD in a class of its own (`ForgeGui`), which `ForgeHudMixin` hooks by name on 1.20. The older jars draw the HUD from `GameRenderer`, after whichever class did.
+- **Java 8.** 1.14–1.16.5 run on it. The code is Java 17 all the same: [JvmDowngrader](https://github.com/unimined/JvmDowngrader) turns the finished jar into Java 8 classes and packs the newer library calls it needs into `dev/flayniks/nimbus/java`.
+- **Forge 1.14–1.15.1** has no Mixin. There the launcher adds [MixinBootstrap](https://github.com/LXGaming/MixinBootstrap) (Apache 2.0, from Modrinth), unless the instance has it already.
 
-After changing the 1.20–1.21 build, run `node mod/tools/names.mjs resources/mods/nimbus-core-1.20-1.21-<version>.jar <cache folder>` so new names are in the table. `tools/Check.java` compares a jar with a game jar and lists every name that doesn't exist there.
+`tools/Check.java` compares a jar with a game jar in the same names and lists every class, method, field and hook that doesn't exist there.
 
 ## How it's put together
 
@@ -88,6 +90,7 @@ After changing the 1.20–1.21 build, run `node mod/tools/names.mjs resources/mo
 | `modern/` | `GameImpl` (the `Game` for 1.20 and up), `PageHost` (a Minecraft screen that shows a Nimbus `Page`), the title and pause menu buttons, and the mixins every version from 1.20 shares |
 | `fabric-1.21/` | What differs on 1.20–1.21.11 (`Compat`, `PageScreen`, `GuiCanvas`, `CosmeticsDraw`, mixins) |
 | `fabric-26/` | The same for 26.x |
+| `legacy/` | 1.14–1.19.4: one set of sources for eight jars. `//#if MC >= 11600` … `//#else` … `//#endif` comments pick the lines for each before it's compiled (`pickSource` in `build.gradle`), against the version `FAMILIES` names |
 
 A menu is a `Page` (`FeaturesPage`, `TextsPage`, `SkinsPage`, `PowersPage`, `HudEditorPage`) made of `Btn`s and `Field`s inside a `Win`. `PageHost` puts an unpainted vanilla button under each `Btn` and a vanilla text box behind each `Field`, so keyboard focus, narration, typing and copy and paste stay Minecraft's own.
 
@@ -96,10 +99,14 @@ A menu is a `Page` (`FeaturesPage`, `TextsPage`, `SkinsPage`, `PowersPage`, `Hud
 ```bash
 cd fabric-1.21 && ./gradlew build     # JDK 21
 cd fabric-26 && ./gradlew build       # JDK 25
-cp fabric-1.21/build/libs/*.jar fabric-26/build/libs/*.jar ../resources/mods/
+cd legacy && ./gradlew build          # JDK 21; one version only: ./gradlew :1.16:build
+node tools/pack.mjs                   # puts them in ../resources/mods/
+node tools/names.mjs <cache folder>   # writes ../resources/mods/names.json
 ```
 
-The launcher bundles whatever is in `resources/mods/`. Bump `version` in both `gradle.properties` files when the mod changes, so existing instances get the new jar.
+Every jar brings the same 8 MB of pictures and models. So `tools/pack.mjs` ships them once, as `assets-<version>.zip` with class-only jars next to it, and the launcher joins the two when it puts the mod in an instance (`src/core/joinzip.js`).
+
+Bump `version` in `package.json` and the three `gradle.properties` files when the mod changes, so existing instances get the new jar.
 
 ## Safety
 

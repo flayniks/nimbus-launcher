@@ -68,7 +68,7 @@ const join = flag('join');
     gameDir: prep.gameDir, gameAssets: prep.gameAssets, clientId: 'smoke',
     extraJvm: [...boost.launchJvmFlags({ instance: prep.instance, javaMajor: prep.java.major, modCount: 0 }), ...extraJvm],
   });
-  const game = world ? [...built.game, '--quickPlaySingleplayer', path.basename(world)] : join ? [...built.game, '--quickPlayMultiplayer', join] : built.game;
+  const game = world ? [...built.game, '--quickPlaySingleplayer', path.basename(world)] : join ? [...built.game, ...(/^1\.(\d|1\d)(\.|$)/.test(inst.mcVersion) ? ['--server', join.split(':')[0], '--port', join.split(':')[1] || '25565'] : ['--quickPlayMultiplayer', join])] : built.game;
   const child = spawn(prep.java.bin, [...built.jvm, built.mainClass, ...game], { cwd: prep.gameDir });
   const out = [];
   const parser = new LogParser();

@@ -108,10 +108,10 @@ Nimbus Core ([`mod/`](mod/README.md)) is a small mod for Fabric, Quilt, Forge an
 |---|---|---|
 | ![Loading screen](docs/loading-screen.png) | ![Title badge](docs/title-badge.png) | ![Splash](docs/splash.png) |
 
-- It is put into every **Fabric**, **Quilt**, **Forge** and **NeoForge** instance on **1.20–1.21.11** and **26.x** before each launch.
+- It is put into every **Fabric**, **Quilt**, **Forge** and **NeoForge** instance on **1.14–1.21.11** and **26.x** before each launch (NeoForge began with 1.20.1).
 - It shows as **Built in** in the instance's mod list, with no off switch or delete button. If someone disables or deletes the file by hand, it comes back on the next launch.
 - Vanilla and older versions don't get it. Those still get the launcher's own animated splash while the game starts.
-- Forge and NeoForge have a loading window of their own that would cover the Nimbus one, so the launcher switches it off (`earlyWindowControl` in `config/fml.toml`). Turn *Settings → Animations → Nimbus loading screen* off to keep theirs.
+- Forge and NeoForge have a loading window of their own that would cover the Nimbus one, so the launcher switches it off (`earlyWindowControl` in `config/fml.toml`, and `-Dfml.earlyprogresswindow=false` for the older ones). Forge up to 1.16.5 also draws its own screen in the game's window while it builds the mods; the Nimbus one takes its place from the first frame. Turn *Settings → Animations → Nimbus loading screen* off to keep theirs.
 
 The splash is a separate window that shows from Play until the game opens its window. It follows the downloads, Java and mod loading as they happen. Click it to hide it, or change or turn it off in *Settings → Animations*.
 
@@ -314,7 +314,7 @@ src/core/                    everything that is not UI (plain Node, testable wit
   importer.js                instances from CurseForge, Prism, MultiMC, ATLauncher, Modrinth App
 src/renderer/                the UI: vanilla JS modules, no framework (splash.html is the launch splash)
 mod/                         Nimbus Core, the built-in mod (Gradle, see mod/README.md)
-resources/mods/              the built Nimbus Core jars the launcher ships
+resources/mods/              the built Nimbus Core jars the launcher ships, and what they share
 ```
 
 - **Storage.** Everything lives in one folder (Settings → Storage). Libraries, assets and Java runtimes are shared between instances. Each instance has its own `minecraft` folder for worlds, mods and `options.txt`.
@@ -335,6 +335,8 @@ With `test/smoke.js`, which installs an instance for real and starts the game un
 - modpack: Fabulously Optimized (`node test/smoke.js modpack fabulously-optimized`)
 
 Every one of them started, loaded its mod loader and got as far as creating the game window. The 1.8.9, 1.12.2 and 26.x runs failed at that last step, because the headless test machine's virtual display cannot give them the display modes or OpenGL context they ask for. The rest rendered. The UI flows were exercised in the real Electron app: create an instance, browse, add a mod with its dependencies, apply the FPS Boost, launch with the live console, then stop.
+
+In 2.4.0, Nimbus Core was run in real games on Fabric 1.14.4, 1.15.2, 1.16.5, 1.17.1, 1.18.2, 1.19.2, 1.19.3 and 1.19.4, Forge 1.14.4, 1.15.2, 1.16.5, 1.17.1, 1.18.2, 1.19.2 and 1.19.4, and Quilt 1.18.2: the loading screen, joining a server wearing a character, every page of the Nimbus menu, typing a text, the HUD editor, a power and the pause menu's buttons. For the versions in between, every class, method and field the mod uses was looked up in that version's own game jar.
 
 In 2.3.0, the new in-game menus were clicked through in real games on Fabric 1.20.1, 1.21.1, 1.21.11, 26.3 and 26.4.1, Quilt 1.21.1, Forge 1.20.1, 1.21.1 and 1.21.8, and NeoForge 1.21.4 and 1.21.11: switching HUD boxes, scrolling, typing a text, dragging a box in the HUD editor, picking a power, and (on some) searching for and wearing a skin against a stand-in for Mojang's skin service.
 

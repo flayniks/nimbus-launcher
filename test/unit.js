@@ -274,13 +274,26 @@ test('builtin: which jar goes where', () => {
     assert.equal(f(loader, '26.3'), '26');
     assert.equal(f(loader, '26.1.2'), '26');
   }
+  for (const loader of ['fabric', 'quilt', 'forge']) {
+    assert.deepEqual(['1.14', '1.14.4', '1.15.2', '1.16.5', '1.17', '1.18.2', '1.19.2', '1.19.3', '1.19.4'].map((v) => f(loader, v)), ['1.14', '1.14', '1.15', '1.16', '1.17', '1.18', '1.19', '1.19.3', '1.19.4']);
+  }
+  assert.equal(f('neoforge', '1.19.4'), null);
+  assert.equal(f('fabric', '1.19-pre1'), null);
   assert.equal(f('fabric', '24w14a'), null);
   assert.equal(f('fabric', '26.4-snapshot-1'), null);
   assert.equal(f('vanilla', '26.3'), null);
+  assert.equal(forgeNames('forge', '1.16.5'), true);
   assert.equal(forgeNames('forge', '1.20.4'), true);
   assert.equal(forgeNames('forge', '1.20.6'), false);
   assert.equal(forgeNames('neoforge', '1.20.1'), true);
   assert.equal(forgeNames('neoforge', '1.20.2'), false);
+});
+
+test('builtin: the installer carries everything in resources/mods', () => {
+  const { build } = require('../package.json');
+  const res = build.extraResources.find((r) => r.from === 'resources/mods');
+  assert.equal(res.to, 'mods', 'where main.js looks for it');
+  assert.deepEqual(res.filter, ['*'], 'the names table and the shared assets too, not just the jars');
 });
 
 test('builtin: installed, re-enabled, restored, cleaned up and protected', async () => {
@@ -343,9 +356,59 @@ test('builtin: the jar speaks Forge and NeoForge', async () => {
   assert.ok(forge.text.includes('net/minecraft/client/gui/GuiGraphics') && /m_\d+_/.test(forge.text) && !/net\/minecraft\/class_\d/.test(forge.text));
   assert.equal(forge.toml, 'earlyWindowControl = false\n');
   assert.ok(forge.zip.getEntry('META-INF/mods.toml') && forge.zip.getEntry('pack.mcmeta') && !forge.zip.getEntry('fabric.mod.json'));
+  // before 1.17 its own class names too
+  const old = await classOf('forge', '1.16.5', 'GuiCanvas');
+  assert.match(old.jar, /^nimbus-core-1\.16\.5-forge-/);
+  assert.ok(old.text.includes('net/minecraft/client/renderer/Tessellator') && /func_\d+_/.test(old.text) && !/class_\d|method_\d/.test(old.text));
+  assert.ok(old.zip.getEntry('assets/nimbus/icon.png') && old.zip.test(), 'the pictures are back in');
+  // the newest class file Java 8 can read
+  assert.equal(old.zip.readFile('dev/flayniks/nimbus/GuiCanvas.class').readUInt16BE(6), 52);
+  // every version Forge or NeoForge exist for has names
+  const names = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'resources', 'mods', 'names.json'), 'utf8'));
+  for (const [family, { mojang, forge }] of Object.entries(names)) {
+    for (const v of Object.keys(mojang)) assert.equal(familyFor({ loader: 'forge', mcVersion: v }), family);
+    for (const v of Object.keys(mojang)) assert.equal(forgeNames('forge', v), v in forge, v);
+  }
   // translated once, then kept
   const kept = fs.readdirSync(path.join(paths.cache, 'nimbus-core'));
-  assert.equal(kept.length, 3);
+  assert.equal(kept.length, 4);
+});
+
+test('builtin: Mixin comes along where Forge has none', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nimbus-mixin-'));
+  const jars = path.join(root, 'jars');
+  fs.mkdirSync(jars);
+  const paths = createPaths(path.join(root, 'data'));
+  const insts = new Instances(paths);
+  const builtin = new Builtin(jars);
+  builtin.jarFor = async () => ({ name: 'nimbus-core-x-1.0.0.jar', file: path.join(jars, 'x') });
+  fs.writeFileSync(path.join(jars, 'x'), 'x');
+  const cache = path.join(paths.cache, 'nimbus-core');
+  fs.mkdirSync(cache, { recursive: true });
+  fs.writeFileSync(path.join(cache, 'nimbus-core-mixin-1.1.0.jar'), 'mixin'); // downloaded before
+  const modsOf = async (loader, mcVersion, own) => {
+    const inst = await insts.create({ name: `${loader} ${mcVersion}`, mcVersion, loader });
+    const mods = path.join(paths.gameDir(inst.id), 'mods');
+    fs.mkdirSync(mods, { recursive: true });
+    if (own) fs.writeFileSync(path.join(mods, own), '');
+    await builtin.ensure(paths, insts, inst);
+    return fs.readdirSync(mods).sort();
+  };
+  assert.deepEqual(await modsOf('forge', '1.14.4'), ['nimbus-core-mixin-1.1.0.jar', 'nimbus-core-x-1.0.0.jar']);
+  assert.deepEqual(await modsOf('forge', '1.14.4', '_MixinBootstrap-1.0.5.jar'), ['_MixinBootstrap-1.0.5.jar', 'nimbus-core-x-1.0.0.jar']);
+  assert.deepEqual(await modsOf('forge', '1.15.2'), ['nimbus-core-x-1.0.0.jar']);
+  assert.deepEqual(await modsOf('fabric', '1.14.4'), ['nimbus-core-x-1.0.0.jar']);
+});
+
+test('joinzip: two zips become one', () => {
+  const AdmZip = require('adm-zip');
+  const { joinZips } = require('../src/core/joinzip');
+  const make = (files) => { const z = new AdmZip(); for (const [k, v] of Object.entries(files)) z.addFile(k, Buffer.from(v)); return z.toBuffer(); };
+  const zip = new AdmZip(joinZips(make({ 'a.txt': 'one', 'b/c.txt': 'two'.repeat(500) }), make({ 'd.txt': 'three', 'e.txt': '' })));
+  assert.deepEqual(zip.getEntries().map((e) => e.entryName).sort(), ['a.txt', 'b/c.txt', 'd.txt', 'e.txt']);
+  assert.equal(zip.readAsText('b/c.txt'), 'two'.repeat(500));
+  assert.equal(zip.readAsText('d.txt'), 'three');
+  assert.ok(zip.test());
 });
 
 // ---------------------------------------------------------------- skins & capes

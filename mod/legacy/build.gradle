@@ -1,0 +1,133 @@
+plugins {
+	id 'net.fabricmc.fabric-loom-remap' version "${loom_version}" apply false
+	id 'xyz.wagyourtail.jvmdowngrader' version '2.0.1' apply false
+}
+
+// what each jar is built against, and the versions it's for
+def FAMILIES = [
+	'1.14'  : [minecraft: '1.14.4', range: '>=1.14 <1.15', java: 8],
+	'1.15'  : [minecraft: '1.15.2', range: '>=1.15 <1.16', java: 8],
+	'1.16'  : [minecraft: '1.16.5', range: '>=1.16 <1.17', java: 8],
+	'1.17'  : [minecraft: '1.17.1', range: '>=1.17 <1.18', java: 8],
+	'1.18'  : [minecraft: '1.18.2', range: '>=1.18 <1.19', java: 17],
+	'1.19'  : [minecraft: '1.19.2', range: '>=1.19 <1.19.3', java: 17],
+	'1.19.3': [minecraft: '1.19.3', range: '>=1.19.3 <1.19.4', java: 17],
+	'1.19.4': [minecraft: '1.19.4', range: '>=1.19.4 <1.20', java: 17],
+]
+
+subprojects {
+	def family = FAMILIES[project.name]
+	apply plugin: 'net.fabricmc.fabric-loom-remap'
+
+	base {
+		archivesName = "nimbus-core-${project.name}"
+	}
+
+	// the Forge annotations the entry point needs, to compile against (Forge brings the real ones)
+	sourceSets {
+		stubs {
+			java.srcDirs = ["$rootDir/../stubs"]
+		}
+	}
+
+	/**
+	 * The same source for every family, with the lines that aren't for this one left out:
+	 *   //#if MC >= 11700
+	 *   //#else
+	 *   //#endif
+	 */
+	def (major, minor, patch) = family.minecraft.tokenize('.')*.toInteger()
+	int mc = major * 10000 + minor * 100 + (patch ?: 0)
+	def pick = tasks.register('pickSource') {
+		def from = file("$rootDir/src/main/java")
+		def to = layout.buildDirectory.dir('source').get().asFile
+		inputs.dir from
+		inputs.property 'mc', mc
+		outputs.dir to
+		doLast {
+			project.delete(to)
+			from.eachFileRecurse(groovy.io.FileType.FILES) { f ->
+				def out = []
+				def on = [true]
+				def done = [true]
+				f.eachLine { line, n ->
+					def m = line =~ /^\s*\/\/#(if|elif) MC (>=|<) (\d+)\s*$/
+					def t = line.trim()
+					if (m.matches()) {
+						boolean fits = m.group(2) == '>=' ? mc >= m.group(3).toInteger() : mc < m.group(3).toInteger()
+						if (m.group(1) == 'if') { on << (on[-1] && fits); done << fits }
+						else { on[-1] = on[-2] && !done[-1] && fits; done[-1] = done[-1] || fits }
+						out << ''
+					} else if (t == '//#else') { on[-1] = on[-2] && !done[-1]; done[-1] = true; out << '' }
+					else if (t == '//#endif') { on.removeLast(); done.removeLast(); out << '' }
+					else if (t.startsWith('//#')) throw new GradleException("$f:$n: $line")
+					else out << (on[-1] ? line : '')
+				}
+				if (on.size() != 1) throw new GradleException("$f: an #if without its #endif")
+				if (!out.any { it.trim() && !it.startsWith('package') && !it.startsWith('import') }) return
+				def o = new File(to, from.toPath().relativize(f.toPath()).toString())
+				o.parentFile.mkdirs()
+				o.text = out.join('\n') + '\n'
+			}
+		}
+	}
+
+	sourceSets.main {
+		compileClasspath += sourceSets.stubs.output
+		java.srcDirs = [pick, "$rootDir/../common/src/main/java"]
+		resources.srcDirs = ["$rootDir/../common/src/main/resources", "$rootDir/src/main/resources"]
+	}
+
+	dependencies {
+		minecraft "com.mojang:minecraft:${family.minecraft}"
+		mappings loom.officialMojangMappings()
+		modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	}
+
+	// the oldest Mixin any of the loaders brings is 0.8; this one writes what it can read
+	configurations.configureEach {
+		resolutionStrategy.force 'net.fabricmc:sponge-mixin:0.15.5+mixin.0.8.7'
+	}
+
+	processResources {
+		// this family's own list of mixins, not the newer versions'
+		exclude { it.file == file("$rootDir/../common/src/main/resources/nimbus.mixins.json") }
+		exclude 'META-INF/neoforge.mods.toml'
+		def top = family.range.tokenize(' <').last()
+		def props = [version: project.version, minecraft: family.range, java: ">=${family.java}", compat: "JAVA_${family.java}",
+			forgeRange: "[${family.range.substring(2).tokenize(' ')[0]},${top})", extra: (mc >= 11600 ? '"ScreenAccess", ' : '') + (mc >= 11900 ? '"OptionAccess", ' : mc < 11700 ? '"ForgeLoadingMixin", ' : '')]
+		inputs.properties props
+		filesMatching(['fabric.mod.json', 'nimbus.mixins.json', 'META-INF/*.toml']) {
+			expand props
+		}
+	}
+
+	jar {
+		// Forge reads the mixin list from here
+		manifest.attributes('MixinConfigs': 'nimbus.mixins.json', 'Specification-Title': 'nimbus', 'Implementation-Version': project.version)
+	}
+
+	// these versions run on Java 8 (1.17 on 16): the finished jar is taken down to it, with what newer Java it uses put inside
+	if (family.java < 17) {
+		apply plugin: 'xyz.wagyourtail.jvmdowngrader'
+		tasks.named('downgradeJar') {
+			inputFile = remapJar.archiveFile
+			downgradeTo = JavaVersion.VERSION_1_8
+			archiveClassifier = 'down'
+		}
+		tasks.named('shadeDowngradedApi') {
+			downgradeTo = JavaVersion.VERSION_1_8
+			shadePath = 'dev/flayniks/nimbus/java'
+			archiveClassifier = 'java8'
+		}
+		// it looks the game's classes up by the names the finished jar uses
+		afterEvaluate {
+			downgradeJar.classpath = files(sourceSets.main.compileClasspath, loom.getMinecraftJars(net.fabricmc.loom.api.mappings.layered.MappingsNamespace.INTERMEDIARY))
+		}
+		assemble.dependsOn shadeDowngradedApi
+	}
+
+	tasks.withType(JavaCompile).configureEach {
+		it.options.release = 17
+	}
+}

@@ -2,36 +2,32 @@
 const AdmZip = require('adm-zip');
 
 /**
- * Nimbus Core for 1.20 to 1.21.11 is built once, with Fabric's neutral names (class_1234, method_1234, field_1234).
- * NeoForge and Forge run the same game under other names, so its classes are translated here: every name a class
- * uses sits in its constant pool, as text, and each neutral name means one thing only. names.json (made by
- * mod/tools/names.mjs) says what each one is called in each version.
+ * Nimbus Core is built with Fabric's neutral names (class_1234, method_1234, field_1234). NeoForge and Forge run the
+ * same game under other names, so its classes are translated here: every name a class uses sits in its constant pool,
+ * as text, and each neutral name means one thing only. names.json (made by mod/tools/names.mjs) says what each one is
+ * called in each version, for each of the jars.
  */
 
-/** Forge's own names were used up to 1.20.4, by NeoForge's first releases too (up to 1.20.1). */
-function namesFor(table, mcVersion) {
-  const upTo = (diffs) => {
-    if (!diffs[mcVersion]) return null;
-    const out = {};
-    for (const [v, diff] of Object.entries(diffs)) {
-      Object.assign(out, diff);
-      if (v === mcVersion) break;
-    }
-    for (const k of Object.keys(out)) if (out[k] == null) delete out[k];
-    return out;
-  };
-  return { mojang: upTo(table.mojang), forge: upTo(table.forge) };
+function upTo(diffs, mcVersion) {
+  if (!diffs[mcVersion]) return null;
+  const out = {};
+  for (const [v, diff] of Object.entries(diffs)) {
+    Object.assign(out, diff);
+    if (v === mcVersion) break;
+  }
+  for (const k of Object.keys(out)) if (out[k] == null) delete out[k];
+  return out;
 }
 
-/** The names for a loader's instance: classes are always Mojang's, members Forge's where the loader kept those. */
-function pickNames(table, loader, mcVersion, srg) {
-  const { mojang, forge } = namesFor(table, mcVersion);
-  if (!mojang) return null;
-  if (!srg || !forge) return mojang;
-  const out = {};
-  for (const [k, v] of Object.entries(mojang)) out[k] = /^(method|field|comp)_/.test(k) ? forge[k] || v : v;
-  for (const k of Object.keys(forge)) if (k.startsWith('=')) out[k] = forge[k];
-  return out;
+/**
+ * The names for a loader's instance: Mojang's, but Forge's for members where the loader kept those (`srg`: up to
+ * 1.20.4, NeoForge's first releases too). Null when there are none for that version.
+ */
+function pickNames(tables, family, mcVersion, srg) {
+  const table = tables[family];
+  const mojang = table && upTo(table.mojang, mcVersion);
+  const forge = table && srg && upTo(table.forge, mcVersion);
+  return mojang && { ...mojang, ...forge };
 }
 
 const TOKEN = /(net[/.]minecraft[/.])(class_\d+(?:\$class_\d+)*)|\b(method_\d+|field_\d+|comp_\d+)\b/g;
@@ -88,16 +84,20 @@ function translateClass(buf, names) {
 }
 
 /** Forge up to 1.20.4 complains about a mod without one of these. */
-const PACK = JSON.stringify({ pack: { description: 'Nimbus Core', pack_format: 15, supported_formats: [15, 999], min_format: 15, max_format: 999 } });
+const PACK_FORMAT = { 1.14: 4, 1.15: 5, 1.16: 6, 1.17: 7, 1.18: 8, 1.19: 9, '1.19.3': 12, '1.19.4': 13 };
+function packMeta(family) {
+  const f = PACK_FORMAT[family];
+  return JSON.stringify({ pack: { description: 'Nimbus Core', ...(f ? { pack_format: f } : { pack_format: 15, supported_formats: [15, 999], min_format: 15, max_format: 999 }) } });
+}
 
 /** The whole jar, translated (and without Fabric's description of it). */
-function translateJar(jar, names) {
+function translateJar(jar, names, family) {
   const zip = new AdmZip(jar);
   for (const e of zip.getEntries()) {
     if (e.entryName.endsWith('.class')) e.setData(translateClass(e.getData(), names));
   }
   zip.deleteFile('fabric.mod.json');
-  zip.addFile('pack.mcmeta', Buffer.from(PACK));
+  zip.addFile('pack.mcmeta', Buffer.from(packMeta(family)));
   return zip.toBuffer();
 }
 

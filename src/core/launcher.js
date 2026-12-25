@@ -302,7 +302,9 @@ class Launcher extends EventEmitter {
       }
     }
 
-    await this.builtin.ensure(paths, this.instances, instance, { loading: this.settings.gameLoading !== false });
+    // the game starts without Nimbus Core rather than not at all
+    await this.builtin.ensure(paths, this.instances, instance, { loading: this.settings.gameLoading !== false })
+      .catch((err) => console.error('Nimbus Core could not be added:', err));
 
     stage('Downloading game files');
     const version = await resolveVersion(paths, versionId);
@@ -373,6 +375,8 @@ class Launcher extends EventEmitter {
         speed: { relaxed: 0.6, normal: 1, snappy: 1.6 }[st.gameAnimSpeed] || 1,
       };
       for (const [k, v] of Object.entries(anim)) extraJvm.push(`-Dnimbus.anim.${k}=${v}`);
+      // Forge from 1.15 to 1.17 opens a red window with its own progress before the game's (later ones: builtin.js)
+      if (anim.loading && inst.loader === 'forge') extraJvm.push('-Dfml.earlyprogresswindow=false');
       // the in-game menus wear the launcher's colour and landscape
       const accent = accentOf(st);
       if (accent) extraJvm.push(`-Dnimbus.accent=${accent}`);
