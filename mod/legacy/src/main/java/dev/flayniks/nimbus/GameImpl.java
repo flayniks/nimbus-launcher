@@ -9,11 +9,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
-import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
@@ -45,11 +43,15 @@ import net.minecraft.core.Registry;
 //#if MC >= 11900
 import dev.flayniks.nimbus.mixin.OptionAccess;
 import net.minecraft.client.OptionInstance;
-//#else
+//#elif MC >= 11400
 import net.minecraft.client.ParticleStatus;
 //#endif
+//#if MC >= 11400
+import net.minecraft.client.CloudStatus;
+import net.minecraft.client.gui.components.events.ContainerEventHandler;
 //#if MC < 11903
 import net.minecraft.client.AmbientOcclusionStatus;
+//#endif
 //#endif
 //#if MC >= 11600
 //#if MC < 11900
@@ -57,7 +59,7 @@ import net.minecraft.client.GraphicsStatus;
 //#endif
 //#endif
 
-/** Minecraft 1.14 to 1.19.4, as Nimbus sees it. */
+/** Minecraft 1.13.2 to 1.19.4, as Nimbus sees it. */
 public final class GameImpl extends Game {
 	private static Minecraft mc() {
 		return Minecraft.getInstance();
@@ -106,7 +108,11 @@ public final class GameImpl extends Game {
 
 	@Override
 	public void later(Runnable r) {
+		//#if MC >= 11400
 		mc().execute(r);
+		//#else
+		mc().addScheduledTask(r);
+		//#endif
 	}
 
 	@Override
@@ -170,7 +176,7 @@ public final class GameImpl extends Game {
 
 	@Override
 	public Kind kind(Object screen) {
-		return screen instanceof ChatScreen ? Kind.CHAT : screen instanceof PauseScreen ? Kind.PAUSE : screen instanceof AbstractContainerScreen<?> ? Kind.CONTAINER : Kind.OTHER;
+		return screen instanceof ChatScreen ? Kind.CHAT : screen instanceof PauseScreen ? Kind.PAUSE : screen instanceof AbstractContainerScreen ? Kind.CONTAINER : Kind.OTHER;
 	}
 
 	@Override
@@ -194,6 +200,7 @@ public final class GameImpl extends Game {
 				int h = Compat.height(w);
 				if (mx >= Compat.x(w) && my >= Compat.y(w) && mx < Compat.x(w) + w.getWidth() && my < Compat.y(w) + h && h <= 40 && w.getWidth() <= 420) found = w;
 			}
+			//#if MC >= 11400
 			if (found == null && depth < 3 && l instanceof ContainerEventHandler box) {
 				try {
 					found = hovered(box.children(), mx, my, depth + 1);
@@ -201,6 +208,7 @@ public final class GameImpl extends Game {
 					// not a list we can look into
 				}
 			}
+			//#endif
 			if (found != null && (best == null || found.getWidth() * Compat.height(found) < best.getWidth() * Compat.height(best))) best = found;
 		}
 		return best;
@@ -254,7 +262,11 @@ public final class GameImpl extends Game {
 		//#else
 		m.yaw = p.yRot;
 		//#endif
+		//#if MC >= 11400
 		m.vy = p.getDeltaMovement().y;
+		//#else
+		m.vy = p.motionY;
+		//#endif
 		m.health = p.getHealth();
 		m.alive = p.isAlive();
 		m.food = p.getFoodData().getFoodLevel();
@@ -269,7 +281,7 @@ public final class GameImpl extends Game {
 		//#endif
 		m.peaceful = mc.level.getDifficulty() == Difficulty.PEACEFUL;
 		m.paused = mc.isPaused();
-		m.players = mc.level.players().size();
+		m.players = players().size();
 		m.creative = abilities(p).instabuild;
 		m.spectator = p.isSpectator();
 		m.flying = abilities(p).flying;
@@ -303,7 +315,15 @@ public final class GameImpl extends Game {
 
 	@Override
 	public Collection<?> players() {
-		return mc().level == null ? Collections.emptyList() : mc().level.players();
+		if (mc().level == null) return Collections.emptyList();
+		//#if MC >= 11400
+		return mc().level.players();
+		//#else
+		// someone whose surroundings were unloaded and loaded again stays in the game's list twice
+		java.util.Map<UUID, Player> there = new java.util.LinkedHashMap<>();
+		for (Player p : mc().level.players) if (!p.removed) there.put(p.getUUID(), p);
+		return there.values();
+		//#endif
 	}
 
 	@Override
@@ -356,26 +376,42 @@ public final class GameImpl extends Game {
 		//#endif
 		//#if MC >= 11500
 		a.crouch = p.isCrouching();
-		//#else
+		//#elif MC >= 11400
 		a.crouch = p.isVisuallySneaking();
+		//#else
+		a.crouch = p.isSneaking();
 		//#endif
+		//#if MC >= 11400
 		String pose = p.getPose().name();
 		a.swim = pose.equals("SWIMMING");
 		a.glide = pose.equals("FALL_FLYING");
 		a.spin = pose.equals("SPIN_ATTACK");
 		a.sleep = pose.equals("SLEEPING");
+		//#else
+		a.swim = p.getSwimAmount(pt) > 0f;
+		a.glide = p.isFallFlying();
+		a.spin = p.isAutoSpinAttack();
+		a.sleep = p.isSleeping();
+		//#endif
 		a.sit = p.isPassenger();
 		a.climb = climbing(p);
 		a.ground = ground(p);
 		a.water = p.isInWater();
 		a.hurt = p.hurtTime > 0;
 		if (a.sleep) {
+			//#if MC >= 11400
 			Direction bed = p.getBedOrientation();
 			if (bed != null) {
 				a.bed = true;
 				a.bedX = bed.getStepX();
 				a.bedZ = bed.getStepZ();
 			}
+			//#else
+			int turn = Math.round(p.getBedOrientationInDegrees());
+			a.bed = true;
+			a.bedX = turn == 0 ? -1 : turn == 180 ? 1 : 0;
+			a.bedZ = turn == 90 ? 1 : turn == 270 ? -1 : 0;
+			//#endif
 		}
 		return a;
 	}
@@ -575,10 +611,17 @@ public final class GameImpl extends Game {
 		return info == null ? -1 : info.getLatency();
 	}
 
+	/** Joined straight from the launcher, some versions don't note which server it is. */
+	private static String address() {
+		if (mc().getSingleplayerServer() != null || mc().getConnection() == null) return null;
+		if (!(mc().getConnection().getConnection().getRemoteAddress() instanceof java.net.InetSocketAddress at)) return null;
+		return at.getHostString() + (at.getPort() == 25565 ? "" : ":" + at.getPort());
+	}
+
 	@Override
 	public String server() {
 		ServerData d = mc().getCurrentServer();
-		return d == null ? null : d.ip;
+		return d == null ? address() : d.ip;
 	}
 
 	@Override
@@ -719,10 +762,16 @@ public final class GameImpl extends Game {
 			case RENDER_DISTANCE -> o.renderDistance;
 			case FRAMERATE -> o.framerateLimit;
 			case VSYNC -> o.enableVsync;
+			//#if MC >= 11400
 			case PARTICLES -> o.particles.ordinal();
 			case CLOUDS -> o.renderClouds.ordinal();
-			case ENTITY_SHADOWS -> o.entityShadows;
 			case SMOOTH_LIGHTING -> o.ambientOcclusion != AmbientOcclusionStatus.OFF;
+			//#else
+			case PARTICLES -> o.particles;
+			case CLOUDS -> o.renderClouds;
+			case SMOOTH_LIGHTING -> o.ambientOcclusion != 0;
+			//#endif
+			case ENTITY_SHADOWS -> o.entityShadows;
 			case BIOME_BLEND -> o.biomeBlendRadius;
 			case VIEW_BOBBING -> o.bobView;
 			//#if MC >= 11600
@@ -762,17 +811,32 @@ public final class GameImpl extends Game {
 				}
 				case FRAMERATE -> {
 					o.framerateLimit = Math.max(10, Math.min(260, whole(value)));
+					//#if MC >= 11400
 					Compat.window().setFramerateLimit(o.framerateLimit);
+					//#endif
 				}
 				case VSYNC -> {
 					o.enableVsync = (Boolean) value;
+					//#if MC >= 11400
 					Compat.window().updateVsync(o.enableVsync);
+					//#else
+					Compat.window().updateVsync();
+					//#endif
 				}
+				//#if MC >= 11400
 				case PARTICLES -> o.particles = ParticleStatus.values()[whole(value)];
 				case CLOUDS -> o.renderClouds = CloudStatus.values()[whole(value)];
+				//#else
+				case PARTICLES -> o.particles = Math.max(0, Math.min(2, whole(value)));
+				case CLOUDS -> o.renderClouds = Math.max(0, Math.min(2, whole(value)));
+				//#endif
 				case ENTITY_SHADOWS -> o.entityShadows = (Boolean) value;
 				case SMOOTH_LIGHTING -> {
+					//#if MC >= 11400
 					o.ambientOcclusion = (Boolean) value ? AmbientOcclusionStatus.MAX : AmbientOcclusionStatus.OFF;
+					//#else
+					o.ambientOcclusion = (Boolean) value ? 2 : 0;
+					//#endif
 					mc().levelRenderer.allChanged();
 				}
 				case BIOME_BLEND -> {

@@ -28,8 +28,10 @@ function familyFor(instance) {
   if (/^1\.2[01](\.\d+)?$/.test(v)) return '1.20-1.21';
   if (loader === 'neoforge') return null; // began with 1.20.1
   if (loader === 'forge') {
-    // before 1.13 the jars are Forge's own kind (see mod/ancient)
-    const old = v === '1.7.10' ? 7 : Number(v.match(/^1\.(8|9|1[0-2])(\.\d+)?$/)?.[1] || 0);
+    // before 1.14 the jars are Forge's own kind (see mod/ancient)
+    if (v === '1.13.2') return '1.13';
+    if (/^1\.6\.[1-4]$/.test(v)) return '1.6';
+    const old = /^1\.7\.(2|10)$/.test(v) ? 7 : Number(v.match(/^1\.(8|9|1[0-2])(\.\d+)?$/)?.[1] || 0);
     if (old) return old === 7 ? '1.7.10' : old === 8 ? '1.8' : old < 11 ? '1.9' : '1.11';
   }
   if (/^1\.19\.[34]$/.test(v)) return v;
@@ -57,7 +59,7 @@ function forgeNames(loader, mcVersion) {
 }
 
 /** The families made for one loader, in the names it uses: nothing to translate. */
-const ANCIENT = ['1.7.10', '1.8', '1.9', '1.11'];
+const ANCIENT = ['1.6', '1.7.10', '1.8', '1.9', '1.11', '1.13'];
 
 function versionOf(file) {
   const m = file.match(/-(\d+\.\d+\.\d+)\.jar$/);
@@ -76,6 +78,25 @@ async function plainLoading(gameDir) {
   if (next === text) return;
   await fsp.mkdir(path.dirname(file), { recursive: true });
   await fsp.writeFile(file, next);
+}
+
+/**
+ * Forge 1.14–1.20 mends its settings file whenever something in it is missing or unknown, while another thread reads
+ * the file again after each change. Now and then that crashes the game right at the start. Forge's own file for a new
+ * instance needs mending already, so one that doesn't is put there first. (These versions don't know
+ * `earlyWindowControl`, which older launchers wrote there.)
+ */
+const mendsSettings = ({ loader, mcVersion }) => loader === 'forge' && /^1\.(1[4-9](\.\d+)?|20)$/.test(mcVersion);
+async function wholeSettings(gameDir, mcVersion) {
+  const file = path.join(gameDir, 'config', 'fml.toml');
+  const text = await fsp.readFile(file, 'utf8').catch(() => '');
+  const has = (key) => new RegExp(`^[ \\t]*${key}[ \\t]*=`, 'm').test(text);
+  if (!has('earlyWindowControl') && ['splashscreen', 'maxThreads', 'versionCheck'].every(has)) return;
+  const all = { splashscreen: 'true', maxThreads: '-1', versionCheck: 'true', defaultConfigPath: '"defaultconfigs"' };
+  if (/^1\.(19|20)/.test(mcVersion)) all.disableOptimizedDFU = 'true';
+  const missing = Object.entries(all).filter(([key]) => !has(key)).map(([key, value]) => `${key} = ${value}\n`);
+  await fsp.mkdir(path.dirname(file), { recursive: true });
+  await fsp.writeFile(file, missing.join('') + text.replace(/^[ \t]*earlyWindowControl[ \t]*=.*(\r?\n|$)/gm, ''));
 }
 
 class Builtin {
@@ -173,7 +194,9 @@ class Builtin {
       if (meta.builtin && !jars.some((j) => rel === `mods/${j.name}`)) { delete manifest[rel]; dirty = true; }
     }
     if (dirty) await instances.saveContentManifest(instance.id, manifest);
-    if (want && loading && (instance.loader === 'forge' || instance.loader === 'neoforge') && !ANCIENT.includes(familyFor(instance))) await plainLoading(paths.gameDir(instance.id)).catch(() => {});
+    const gameDir = paths.gameDir(instance.id);
+    if (mendsSettings(instance)) await wholeSettings(gameDir, instance.mcVersion).catch(() => {});
+    else if (want && loading && (instance.loader === 'forge' || instance.loader === 'neoforge') && !ANCIENT.includes(familyFor(instance))) await plainLoading(gameDir).catch(() => {});
     return want;
   }
 }

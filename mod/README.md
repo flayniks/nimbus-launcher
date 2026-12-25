@@ -2,7 +2,7 @@
 
 The mod that ships inside Nimbus Launcher. It replaces Minecraft's red Mojang loading screen with an animated Nimbus one, puts a small Nimbus badge on the title screen, and adds the **Nimbus Menu** and **Skins & Capes** to the title screen and the pause menu.
 
-It runs on Fabric, Quilt, Forge and NeoForge. The launcher puts it into every instance with a mod loader on Minecraft 1.14–1.21.11 and 26.x, and into every Forge instance on 1.7.10–1.12.2, before each launch. If it gets disabled or deleted, it comes back on the next launch.
+It runs on Fabric, Quilt, Forge and NeoForge. The launcher puts it into every instance with a mod loader on Minecraft 1.14–1.21.11 and 26.x, and into every Forge instance on 1.6.1–1.13.2, before each launch. If it gets disabled or deleted, it comes back on the next launch.
 
 The menus and the loading screen use the launcher's look: its landscape, a turning grass block, its accent colour (`-Dnimbus.scene`, `-Dnimbus.accent`) and the same square buttons and icons (`Ui`, `NimbusArt`). The pictures are drawn by `tools/art/gui.py` and `tools/art/wordmark.mjs`; everything else is filled rectangles and text.
 
@@ -71,7 +71,7 @@ The loading screen times its fades with vanilla's `Util.getMillis()`, never `Sys
 
 ## One jar, four loaders
 
-There is no Fabric API, no Forge event and no NeoForge class in the code: everything hangs on Mixins, which all four loaders run. What differs is the metadata and the names. (Forge up to 1.12.2 is another world: see below.)
+There is no Fabric API, no Forge event and no NeoForge class in the code: everything hangs on Mixins, which all four loaders run. What differs is the metadata and the names. (Forge up to 1.13.2 is another world: see below.)
 
 - **Metadata.** Every jar carries `fabric.mod.json`, `META-INF/mods.toml` and a `MixinConfigs` manifest line, the newer two `META-INF/neoforge.mods.toml` too. `loader/ForgeEntry` and `loader/NeoForgeEntry` are the empty `@Mod` classes those two want (compiled against the two-line stubs in `stubs/`).
 - **26.x** isn't obfuscated, so the same jar runs everywhere. It's compiled for Java 21 and against Mixin 0.8.7, because Forge's Mixin reads neither Java 25 classes nor the newer annotation format.
@@ -80,14 +80,25 @@ There is no Fabric API, no Forge event and no NeoForge class in the code: everyt
 - **Java 8.** 1.14–1.16.5 run on it. The code is Java 17 all the same: [JvmDowngrader](https://github.com/unimined/JvmDowngrader) turns the finished jar into Java 8 classes and packs the newer library calls it needs into `dev/flayniks/nimbus/java`.
 - **Forge 1.14–1.15.1** has no Mixin. There the launcher adds [MixinBootstrap](https://github.com/LXGaming/MixinBootstrap) (Apache 2.0, from Modrinth), unless the instance has it already.
 
-### Forge 1.7.10–1.12.2
+### Forge 1.6.1–1.12.2
 
 These have no Mixin, and the mods that bring one don't agree on which. So `ancient/` is a small coremod: `forge/NimbusPlugin` tells Forge about `forge/Weaver`, which puts some twenty calls to `Hooks` into the game's classes while they load. A hook goes in at the start or the end of a method, or next to one call inside it, and one whose place isn't there is left out. Hooks at the end of a method take none of its arguments, because the game's own code has often forgotten them by then; another hook at the start notes what's needed.
 
-- Four jars (1.7.10, 1.8–1.8.9, 1.9–1.10.2, 1.11–1.12.2) from one set of sources, with the same `//#if` comments as `legacy/`. The build reads the game with MCP's names for 1.12 whatever the version, and writes Forge's SRG names into the jar, so the launcher has nothing to translate.
+- Five jars (1.6.1–1.6.4, 1.7.2–1.7.10, 1.8–1.8.9, 1.9–1.10.2, 1.11–1.12.2) from one set of sources, with the same `//#if` comments as `legacy/`. The build reads the game with MCP's names for 1.12 whatever the version, and writes Forge's SRG names into the jar, so the launcher has nothing to translate.
 - Everything is drawn in plain OpenGL, inside `glPushAttrib`, so the game's own idea of what's switched on stays right. Text is the exception: the game's font draws it.
-- The loading screen is drawn from the thread Forge draws its own from (`Splash`).
-- On 1.7.10 players don't send each other their skin layers, so a character's face and powers show on your own screen only. The character itself shows for everyone.
+- The loading screen is drawn from the thread Forge draws its own from (`Splash`). Up to 1.7.2 there is no such thread, and the game is busy from its first picture to its last; but it can't get on without loading classes, and the `Weaver` hears of every one, so that's when `EarlyScreen` draws the next frame.
+- Up to 1.6.3 Forge has other coremods see the classes before it has given them their names. `NimbusPlugin` keeps the `Weaver` behind the one that does.
+- Forge 1.7.2 sorts its list of tweakers in a way Java 8 no longer allows, and crashes. `NimbusPlugin` puts a list there that can be sorted.
+- The game keeps a player whose surroundings were unloaded and loaded again in its list twice, and forgets only one of them when they leave. `GameImpl.players()` counts everyone once.
+- Up to 1.7.10 players don't send each other their skin layers, so a character's face and powers show on your own screen only. The character itself shows for everyone.
+
+### Forge 1.13.2
+
+This one is in between: a game much like 1.14, on a new Forge that has no Mixin yet and, unlike every other version, nobody has published Mojang's names for. The jar comes from `legacy/`'s sources, with what's different in `ancient/src/flat`.
+
+- The names. Forge's numbers (`func_71407_l`) stayed the same from one version to the next, and for 1.14.4 there are Mojang's names too, so the build works out what each number is called and uses that for 1.13.2 (`flatTable` in `build.gradle`). The few that got a new number are listed in `SINCE`. The finished jar has Forge's names, so the launcher has nothing to translate.
+- `META-INF/nimbus-hooks.js` is a coremod the way Forge 1.13 wants them, in JavaScript. It does what the Mixins do elsewhere: some twenty calls to `Hooks`, put into the game's classes while they load. None of them branches, so there are no stack frames to keep right.
+- There is no loading screen in this version, only Mojang's still picture. Everything the game loads has a name, though, about a million of them, and `EarlyScreen` draws the next frame whenever another is made. Until loading is over it keeps the window's events to itself, because the game can't handle a key press or a new size yet.
 
 `tools/Check.java` compares a jar with a game jar in the same names and lists every class, method, field and hook that doesn't exist there.
 
@@ -99,8 +110,8 @@ These have no Mixin, and the mods that bring one don't agree on which. So `ancie
 | `modern/` | `GameImpl` (the `Game` for 1.20 and up), `PageHost` (a Minecraft screen that shows a Nimbus `Page`), the title and pause menu buttons, and the mixins every version from 1.20 shares |
 | `fabric-1.21/` | What differs on 1.20–1.21.11 (`Compat`, `PageScreen`, `GuiCanvas`, `CosmeticsDraw`, mixins) |
 | `fabric-26/` | The same for 26.x |
-| `legacy/` | 1.14–1.19.4: one set of sources for eight jars. `//#if MC >= 11600` … `//#else` … `//#endif` comments pick the lines for each before it's compiled (`pickSource` in `build.gradle`), against the version `FAMILIES` names |
-| `ancient/` | Forge 1.7.10–1.12.2: one set of sources for four jars, with the `Weaver` in place of Mixins |
+| `legacy/` | 1.14–1.19.4: one set of sources for eight jars (and most of the one for 1.13.2). `//#if MC >= 11600` … `//#else` … `//#endif` comments pick the lines for each before it's compiled (`pickSource` in `build.gradle`), against the version `FAMILIES` names |
+| `ancient/` | Forge 1.6.1–1.12.2: one set of sources for five jars, with the `Weaver` in place of Mixins. `src/flat` is what 1.13.2 needs besides `legacy/` |
 
 A menu is a `Page` (`FeaturesPage`, `TextsPage`, `SkinsPage`, `PowersPage`, `HudEditorPage`) made of `Btn`s and `Field`s inside a `Win`. `PageHost` puts an unpainted vanilla button under each `Btn` and a vanilla text box behind each `Field`, so keyboard focus, narration, typing and copy and paste stay Minecraft's own.
 

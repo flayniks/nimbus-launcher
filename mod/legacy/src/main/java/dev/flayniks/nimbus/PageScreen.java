@@ -4,7 +4,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
+//#if MC >= 11400
 import net.minecraft.client.gui.components.Button;
+//#endif
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 //#if MC >= 11600
@@ -12,7 +14,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 //#endif
 //#if MC >= 11900
 import net.minecraft.network.chat.Component;
-//#else
+//#elif MC >= 11400
 import net.minecraft.network.chat.TextComponent;
 //#endif
 
@@ -28,7 +30,7 @@ public final class PageScreen extends Screen {
 	public PageScreen(Page page) {
 		//#if MC >= 11900
 		super(Component.literal(page.title()));
-		//#else
+		//#elif MC >= 11400
 		super(new TextComponent(page.title()));
 		//#endif
 		this.page = page;
@@ -117,7 +119,11 @@ public final class PageScreen extends Screen {
 	}
 
 	@Override
+	//#if MC >= 11400
 	public boolean mouseScrolled(double x, double y, double notches) {
+	//#else
+	public boolean mouseScrolled(double notches) {
+	//#endif
 		page.scrolled(notches);
 		return true;
 	}

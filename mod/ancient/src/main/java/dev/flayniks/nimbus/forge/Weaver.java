@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import dev.flayniks.nimbus.EarlyScreen;
 import net.minecraft.launchwrapper.IClassTransformer;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
@@ -77,6 +78,8 @@ public final class Weaver implements IClassTransformer {
 		hook("net.minecraft.client.Minecraft", At.END, null, "tick", "()V", "func_71407_l");
 		hook("net.minecraft.client.renderer.EntityRenderer", At.AFTER, "func_175180_a", "hud", "()V");
 		hook("net.minecraft.client.renderer.EntityRenderer", At.AFTER, "func_73830_a", "hud", "()V");
+		hook("net.minecraft.client.Minecraft", At.START, null, "mojang", "()Z", "func_71357_I", "func_180510_a");
+		hook("net.minecraft.client.Minecraft", At.END, null, "started", "()V", "func_71384_a");
 		//#if MC >= 10800
 		// not where it's called from: OptiFine calls it its own way
 		hook("net.minecraftforge.client.ForgeHooksClient", At.START, null, "beforeScreen", "()V", "drawScreen");
@@ -87,9 +90,9 @@ public final class Weaver implements IClassTransformer {
 		//#endif
 		hook("net.minecraft.client.gui.GuiMainMenu", At.START, null, "menuBackground", "()Z", "func_73971_c");
 		hook("net.minecraft.client.gui.GuiMainMenu", At.INSTEAD, "func_73733_a", "menuFade", "(" + O + "IIIIII)V", "func_73863_a");
-		hook("net.minecraft.client.gui.GuiScreen", At.START, null, "mouse", "(" + O + ")Z", "func_146274_d");
-		hook("net.minecraft.client.gui.inventory.GuiInventory", At.START, null, "dollIn", "()V", "func_147046_a");
-		hook("net.minecraft.client.gui.inventory.GuiInventory", At.END, null, "dollOut", "()V", "func_147046_a");
+		hook("net.minecraft.client.gui.GuiScreen", At.START, null, "mouse", "(" + O + ")Z", "func_146274_d", "func_73867_d");
+		hook("net.minecraft.client.gui.inventory.GuiInventory", At.START, null, "dollIn", "()V", "func_147046_a", "func_110423_a");
+		hook("net.minecraft.client.gui.inventory.GuiInventory", At.END, null, "dollOut", "()V", "func_147046_a", "func_110423_a");
 
 		String hands = "net.minecraft.client.multiplayer.PlayerControllerMP";
 		hook(hands, At.START, null, "attacked", "(" + O + O + O + ")V", "func_78764_a");
@@ -102,8 +105,8 @@ public final class Weaver implements IClassTransformer {
 		hook(hands, At.START, null, "placing", "()V", "func_187099_a", "func_178890_a", "func_78760_a");
 		hook(hands, At.END, null, "placed", "()V", "func_187099_a", "func_178890_a", "func_78760_a");
 
-		hook("net.minecraft.entity.player.EntityPlayer", At.START, null, "naming", "(" + O + ")V", "func_145748_c_");
-		hook("net.minecraft.entity.player.EntityPlayer", At.RESULT, null, "displayName", "(" + O + ")" + O, "func_145748_c_");
+		hook("net.minecraft.entity.player.EntityPlayer", At.START, null, "naming", "(" + O + ")V", "func_145748_c_", "func_96090_ax");
+		hook("net.minecraft.entity.player.EntityPlayer", At.RESULT, null, "displayName", "(" + O + ")" + O, "func_145748_c_", "func_96090_ax");
 		//#if MC >= 10800
 		hook("net.minecraft.client.gui.GuiPlayerTabOverlay", At.START, null, "listing", "(" + O + O + ")V", "func_175243_a");
 		hook("net.minecraft.client.gui.GuiPlayerTabOverlay", At.RESULT, null, "tabName", "(" + O + ")" + O, "func_175243_a");
@@ -112,15 +115,18 @@ public final class Weaver implements IClassTransformer {
 		hook("net.minecraftforge.client.GuiIngameForge", At.INSTEAD, "func_96667_a", "tabName", "(" + O + "Ljava/lang/String;)Ljava/lang/String;");
 		//#endif
 
-		hook("net.minecraft.client.renderer.RenderGlobal", At.START, null, "drawing", "(" + O + O + O + "F)V", "func_180446_a", "func_147589_a");
-		hook("net.minecraft.client.renderer.RenderGlobal", At.END, null, "entities", "()V", "func_180446_a", "func_147589_a");
+		hook("net.minecraft.client.renderer.RenderGlobal", At.START, null, "drawing", "(" + O + O + O + "F)V", "func_180446_a", "func_147589_a", "func_72713_a");
+		hook("net.minecraft.client.renderer.RenderGlobal", At.END, null, "entities", "()V", "func_180446_a", "func_147589_a", "func_72713_a");
 		hook("net.minecraft.client.renderer.entity.RenderPlayer", At.START, null, "shrink", "(" + O + O + ")V", "func_77041_b");
+		//#if MC >= 10700
 		hook("SplashProgress", At.BEFORE, "acquireUninterruptibly", "loading", "()V", "run");
 		hook("SplashProgress", At.BEFORE, "releaseContext", "loaded", "()V", "clearGL");
+		//#endif
 	}
 
 	@Override
 	public byte[] transform(String name, String transformedName, byte[] bytes) {
+		EarlyScreen.step();
 		if (bytes == null || transformedName == null) return bytes;
 		// Forge's loading screen is drawn by a class without a name inside SplashProgress
 		String key = transformedName.contains(".fml.client.SplashProgress$") ? "SplashProgress" : transformedName;
@@ -197,6 +203,6 @@ public final class Weaver implements IClassTransformer {
 	}
 
 	private static MethodInsnNode call(Hook h) {
-		return new MethodInsnNode(Opcodes.INVOKESTATIC, HOOKS, h.hook, h.desc, false);
+		return new MethodInsnNode(Opcodes.INVOKESTATIC, HOOKS, h.hook, h.desc); // ASM 4 knows no fifth
 	}
 }

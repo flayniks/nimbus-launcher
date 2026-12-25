@@ -2,12 +2,10 @@ package dev.flayniks.nimbus;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.platform.Window;
-import dev.flayniks.nimbus.mixin.WidgetAccess;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.world.entity.Entity;
@@ -17,6 +15,10 @@ import net.minecraft.resources.ResourceLocation;
 //#endif
 //#if MC < 11900
 import net.minecraft.network.chat.TextComponent;
+//#endif
+//#if MC >= 11400
+import dev.flayniks.nimbus.mixin.WidgetAccess;
+import net.minecraft.client.gui.components.Button;
 //#endif
 //#if MC >= 11500
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -28,7 +30,7 @@ import com.mojang.math.Vector4f;
 //#endif
 //#endif
 
-/** Small things the game calls differently from version to version, 1.14 to 1.19.4. */
+/** Small things the game calls differently from version to version, 1.13.2 to 1.19.4. */
 public final class Compat {
 	private Compat() {
 	}
@@ -59,8 +61,28 @@ public final class Compat {
 		//#endif
 	}
 
+	//#if MC < 11400
+	private static java.lang.reflect.Field height;
+
+	private static java.lang.reflect.Field height() throws ReflectiveOperationException {
+		if (height == null) {
+			height = AbstractWidget.class.getDeclaredField("field_146121_g");
+			height.setAccessible(true);
+		}
+		return height;
+	}
+	//#endif
+
 	public static int height(AbstractWidget w) {
+		//#if MC >= 11400
 		return ((WidgetAccess) w).nimbus$height();
+		//#else
+		try {
+			return height().getInt(w);
+		} catch (ReflectiveOperationException e) {
+			return 20;
+		}
+		//#endif
 	}
 
 	public static void place(AbstractWidget w, int x, int y, int width, int height) {
@@ -72,7 +94,15 @@ public final class Compat {
 		w.y = y;
 		//#endif
 		w.setWidth(width);
+		//#if MC >= 11400
 		((WidgetAccess) w).nimbus$setHeight(height);
+		//#else
+		try {
+			height().setInt(w, height);
+		} catch (ReflectiveOperationException ignored) {
+			// as high as it was
+		}
+		//#endif
 	}
 
 	public static Button button(String label, int x, int y, int w, int h, Runnable action) {
@@ -82,8 +112,10 @@ public final class Compat {
 		return new Button(x, y, w, h, Component.literal(label), (b) -> action.run());
 		//#elif MC >= 11600
 		return new Button(x, y, w, h, new TextComponent(label), (b) -> action.run());
-		//#else
+		//#elif MC >= 11400
 		return new Button(x, y, w, h, label, (b) -> action.run());
+		//#else
+		return new Button(x, y, w, h, label, action);
 		//#endif
 	}
 
@@ -92,8 +124,10 @@ public final class Compat {
 		return new EditBox(Minecraft.getInstance().font, x, y, w, h, Component.literal(label));
 		//#elif MC >= 11600
 		return new EditBox(Minecraft.getInstance().font, x, y, w, h, new TextComponent(label));
-		//#else
+		//#elif MC >= 11400
 		return new EditBox(Minecraft.getInstance().font, x, y, w, h, label);
+		//#else
+		return new EditBox(0, Minecraft.getInstance().font, x, y, w, h);
 		//#endif
 	}
 

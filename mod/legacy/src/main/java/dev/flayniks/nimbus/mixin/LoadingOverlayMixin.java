@@ -1,6 +1,7 @@
 package dev.flayniks.nimbus.mixin;
 
 import dev.flayniks.nimbus.GuiCanvas;
+import dev.flayniks.nimbus.Hooks;
 import dev.flayniks.nimbus.NimbusArt;
 import net.minecraft.Util;
 import net.minecraft.client.gui.screens.LoadingOverlay;
@@ -86,7 +87,7 @@ public abstract class LoadingOverlayMixin {
 		// Settings → Animations → "Nimbus loading screen" off: leave Mojang's screen alone
 		if (!NimbusArt.LOADING) return;
 		long now = Util.getMillis();
-		if (nimbus$born < 0) nimbus$born = now;
+		if (nimbus$born < 0) nimbus$born = fadeIn ? now : Hooks.begun(now);
 		float out = fadeOutStart > -1L ? (now - fadeOutStart) / 1000f : -1f;
 		float in = fadeInStart > -1L ? (now - fadeInStart) / 500f : -1f;
 		float alpha;

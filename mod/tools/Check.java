@@ -48,6 +48,7 @@ public class Check {
 			for (FieldNode f : n.fields) if (f.name.equals(name) && f.desc.equals(desc)) return found(n, f.access);
 		} else {
 			for (MethodNode m : n.methods) if (m.name.equals(name) && m.desc.equals(desc)) return found(n, m.access);
+			if (name.equals("<init>")) return 0; // those aren't inherited
 		}
 		int best = 0;
 		List<String> up = new ArrayList<>(n.interfaces);

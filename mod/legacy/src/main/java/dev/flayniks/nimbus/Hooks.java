@@ -94,13 +94,22 @@ public final class Hooks {
 		if (then != null && Minecraft.getInstance().screen instanceof ConnectScreen) then.run();
 	}
 
+	/** When the loading screen came up: the game's goes on where the one over Forge's was. */
+	public static long begun(long now) {
+		//#if MC < 11700
+		if (forgeBorn >= 0) return forgeBorn;
+		//#endif
+		return now;
+	}
+
 	//#if MC < 11700
 	private static long forgeBorn = -1L;
 
 	/** The loading screen while Forge builds its mods: nothing of the game is there yet but its window. */
 	public static void forgeLoading() {
 		long now = net.minecraft.Util.getMillis();
-		if (forgeBorn < 0) forgeBorn = now;
+		// the first picture stays for seconds, so it's one with everything in place
+		if (forgeBorn < 0) forgeBorn = Math.max(0, now - 900);
 		net.minecraft.client.Options o = Minecraft.getInstance().options;
 		double s = Compat.window().calculateScale(o == null ? 0 : o.guiScale, o != null && o.forceUnicodeFont);
 		Compat.window().setGuiScale(s);
@@ -116,9 +125,18 @@ public final class Hooks {
 		GlStateManager.matrixMode(GL11.GL_MODELVIEW);
 		//#endif
 		GL11.glColor4f(1f, 1f, 1f, 1f); // Forge's own colours go past the game's
+		// so does the rest: textures are on without the game knowing, and what's drawn first would hide what comes over it
+		//#if MC >= 11500
+		RenderSystem.enableTexture();
+		//#else
+		GlStateManager.enableTexture();
+		//#endif
+		boolean depth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
+		GL11.glDisable(GL11.GL_DEPTH_TEST);
 		GuiCanvas c = new GuiCanvas();
 		NimbusArt.loading(c, 0f, 1f, 1f, true, now - forgeBorn, false);
 		c.done();
+		if (depth) GL11.glEnable(GL11.GL_DEPTH_TEST);
 	}
 	//#endif
 }

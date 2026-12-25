@@ -12,7 +12,7 @@ pluginManagement {
 rootProject.name = 'nimbus-core-ancient'
 
 // one jar per stretch of versions that look alike from here; see build.gradle
-include '1.7.10', '1.8', '1.9', '1.11'
+include '1.6', '1.7.10', '1.8', '1.9', '1.11', '1.13'
 
 // their folders only ever hold what's built
 rootProject.children.each {

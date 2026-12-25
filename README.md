@@ -108,10 +108,11 @@ Nimbus Core ([`mod/`](mod/README.md)) is a small mod for Fabric, Quilt, Forge an
 |---|---|---|
 | ![Loading screen](docs/loading-screen.png) | ![Title badge](docs/title-badge.png) | ![Splash](docs/splash.png) |
 
-- It is put into every **Fabric**, **Quilt**, **Forge** and **NeoForge** instance on **1.14–1.21.11** and **26.x** before each launch (NeoForge began with 1.20.1), and into every **Forge** instance on **1.7.10–1.12.2**.
+- It is put into every **Fabric**, **Quilt**, **Forge** and **NeoForge** instance on **1.14–1.21.11** and **26.x** before each launch (NeoForge began with 1.20.1), and into every **Forge** instance on **1.6.1–1.13.2**.
 - It shows as **Built in** in the instance's mod list, with no off switch or delete button. If someone disables or deletes the file by hand, it comes back on the next launch.
-- Vanilla, Forge 1.13.2 and Forge before 1.7.10 don't get it. Those still get the launcher's own animated splash while the game starts.
-- Forge and NeoForge have a loading window of their own that would cover the Nimbus one, so the launcher switches it off (`earlyWindowControl` in `config/fml.toml`, and `-Dfml.earlyprogresswindow=false` for the older ones). Forge up to 1.16.5 also draws its own screen in the game's window while it builds the mods; the Nimbus one takes its place from the first frame. On 1.7.10–1.12.2 it replaces the one Forge shows with its own logo. Turn *Settings → Animations → Nimbus loading screen* off to keep theirs.
+- Vanilla instances don't get it: there's nothing there that loads mods. They still get the launcher's own animated splash while the game starts.
+- Forge and NeoForge have a loading window of their own that would cover the Nimbus one, so the launcher switches it off (`earlyWindowControl` in `config/fml.toml`, and `-Dfml.earlyprogresswindow=false` for the older ones). Forge up to 1.16.5 also draws its own screen in the game's window while it builds the mods; the Nimbus one takes its place from the first frame. On 1.7.10–1.12.2 it replaces the one Forge shows with its own logo, and on 1.6–1.7.2 and 1.13.2, which have none, Mojang's still picture. Turn *Settings → Animations → Nimbus loading screen* off to keep theirs.
+- Forge 1.14–1.20 sometimes crashes right at the start while it mends its own settings file (`config/fml.toml`), which a new instance always needs. The launcher puts a complete one there first.
 
 The splash is a separate window that shows from Play until the game opens its window. It follows the downloads, Java and mod loading as they happen. Click it to hide it, or change or turn it off in *Settings → Animations*.
 
@@ -335,6 +336,10 @@ With `test/smoke.js`, which installs an instance for real and starts the game un
 - modpack: Fabulously Optimized (`node test/smoke.js modpack fabulously-optimized`)
 
 Every one of them started, loaded its mod loader and got as far as creating the game window. The 1.8.9, 1.12.2 and 26.x runs failed at that last step, because the headless test machine's virtual display cannot give them the display modes or OpenGL context they ask for. The rest rendered. The UI flows were exercised in the real Electron app: create an instance, browse, add a mod with its dependencies, apply the FPS Boost, launch with the live console, then stop.
+
+In 2.6.0, Nimbus Core was run in real games on Forge 1.6.1, 1.6.2, 1.6.3, 1.6.4, 1.7.2, 1.8 and 1.13.2: the loading screen and joining a server wearing a character. On 1.6.1, 1.6.2, 1.6.4 and 1.13.2 there was also another player wearing one next to one who isn't on Nimbus, the player list, and mining and placing for the daily tasks; on 1.6.4 and 1.13.2 every page of the Nimbus menu, the title screen and Nimbus LAN in a new world. As before, it wasn't tried next to other mods (OptiFine included) on these versions. Forge 1.7.2 crashes on any Java 8 by itself; Nimbus Core works around that, so with it on, 1.7.2 starts.
+
+The complete `fml.toml` was checked against the rules in Forge 1.14.4, 1.15.2, 1.16.5, 1.17.1, 1.18.2, 1.19.2, 1.19.4 and 1.20 themselves: none of them has anything left to mend. The loading screen over Forge's own on 1.14–1.16.5 showed only the landscape for its first seconds; it now has the logo and the bar from the first frame (seen on 1.14.4 and 1.16.5).
 
 In 2.5.0, Nimbus Core was run in real games on Forge 1.7.10, 1.8.9, 1.9, 1.10.2, 1.11.2 and 1.12.2: the loading screen, joining a server wearing a character, another player wearing one next to one who isn't on Nimbus, and mining and placing for the daily tasks. On 1.7.10, 1.8.9, 1.10.2 and 1.12.2 every page of the Nimbus menu was clicked through too, and on 1.7.10, 1.8.9 and 1.12.2 the title screen and Nimbus LAN in a new world. For the versions in between, every hook was put into that version's own game code, and every class, method and field the mod uses was looked up there. It wasn't tried next to other mods (OptiFine included) on these versions.
 

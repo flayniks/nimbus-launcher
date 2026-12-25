@@ -22,13 +22,29 @@ public final class Compat {
 	/** The window in GUI units, and how many pixels one is. */
 	public static int[] scaled() {
 		Minecraft mc = Minecraft.getMinecraft();
-		//#if MC >= 10800
+		//#if MC >= 10900
 		ScaledResolution r = new ScaledResolution(mc);
 		//#else
-		ScaledResolution r = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
+		ScaledResolution r = resolution(mc);
 		//#endif
 		return new int[] {r.getScaledWidth(), r.getScaledHeight(), r.getScaleFactor()};
 	}
+
+	//#if MC < 10900
+	private static java.lang.reflect.Constructor<?> how;
+
+	/** Up to 1.8.9 every other version wanted to be asked differently. */
+	private static ScaledResolution resolution(Minecraft mc) {
+		try {
+			if (how == null) how = ScaledResolution.class.getConstructors()[0];
+			Class<?>[] wants = how.getParameterTypes();
+			Object first = wants[0] == Minecraft.class ? mc : mc.gameSettings;
+			return (ScaledResolution) (wants.length == 1 ? how.newInstance(first) : how.newInstance(first, mc.displayWidth, mc.displayHeight));
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+	//#endif
 
 	// ------------------------------------------------------------------ switches the game keeps track of itself
 

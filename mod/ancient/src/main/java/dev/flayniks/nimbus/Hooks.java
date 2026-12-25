@@ -9,8 +9,6 @@ import net.minecraft.client.gui.inventory.GuiContainerCreative;
 import net.minecraft.client.gui.inventory.GuiInventory;
 import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
 import net.minecraft.util.math.RayTraceResult;
-import net.minecraft.util.text.ITextComponent;
-import net.minecraft.util.text.TextComponentString;
 import net.minecraftforge.client.MinecraftForgeClient;
 import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
@@ -23,6 +21,10 @@ import net.minecraft.network.play.client.CPacketClientSettings;
 import net.minecraft.util.math.BlockPos;
 //#else
 import net.minecraft.block.Block;
+//#endif
+//#if MC >= 10700
+import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.TextComponentString;
 //#endif
 
 /** What the game calls, from the places the Weaver put these in. None of them may ever throw. */
@@ -47,12 +49,25 @@ public final class Hooks {
 
 	public static void tick() {
 		try {
+			GameImpl.runLater();
 			Progress.tick();
 		} catch (Throwable t) {
 			oops(t);
 		}
 	}
 
+	/** The game's own picture while it loads; true when ours is up instead. */
+	public static boolean mojang() {
+		if (!NimbusArt.LOADING) return false;
+		EarlyScreen.start();
+		return true;
+	}
+
+	public static void started() {
+		EarlyScreen.stop();
+	}
+
+	//#if MC >= 10700
 	public static void loading() {
 		if (!NimbusArt.LOADING) return;
 		try {
@@ -71,6 +86,7 @@ public final class Hooks {
 			oops(t);
 		}
 	}
+	//#endif
 
 	public static void hud() {
 		try {
@@ -262,11 +278,34 @@ public final class Hooks {
 	public static void breaking(Object hands, int x, int y, int z) {
 		breaking = null;
 		try {
+			//#if MC >= 10700
 			if (mc().world != null) breaking = String.valueOf(Block.REGISTRY.getNameForObject(mc().world.getBlock(x, y, z)));
+			//#else
+			if (mc().world != null) breaking = nameOf(mc().world.getBlockId(x, y, z));
+			//#endif
 		} catch (Throwable t) {
 			oops(t);
 		}
 	}
+
+	//#if MC < 10700
+	/** Blocks are only numbers here; the names of those that count for something. */
+	private static String nameOf(int id) {
+		return switch (id) {
+			case 0 -> "minecraft:air";
+			case 14 -> "minecraft:gold_ore";
+			case 15 -> "minecraft:iron_ore";
+			case 16 -> "minecraft:coal_ore";
+			case 17 -> "minecraft:log";
+			case 21 -> "minecraft:lapis_ore";
+			case 56 -> "minecraft:diamond_ore";
+			case 73, 74 -> "minecraft:redstone_ore";
+			case 129 -> "minecraft:emerald_ore";
+			case 153 -> "minecraft:quartz_ore";
+			default -> "block:" + id;
+		};
+	}
+	//#endif
 
 	private static final int[][] SIDES = {{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}};
 	private static int[] at;
@@ -277,18 +316,26 @@ public final class Hooks {
 	private static boolean nextRoom;
 
 	private static Block block(int[] p) {
+		//#if MC >= 10700
 		return mc().world.getBlock(p[0], p[1], p[2]);
+		//#else
+		return Block.blocksList[mc().world.getBlockId(p[0], p[1], p[2])];
+		//#endif
 	}
 
 	private static boolean room(int[] p) {
+		//#if MC >= 10700
 		return block(p).getMaterial().isReplaceable();
+		//#else
+		return block(p) == null || block(p).blockMaterial.isReplaceable();
+		//#endif
 	}
 
 	public static void placing() {
 		at = null;
 		try {
 			RayTraceResult hit = mc().objectMouseOver;
-			if (!Progress.enabled() || hit == null || !"BLOCK".equals(String.valueOf(hit.typeOfHit)) || mc().world == null) return;
+			if (!Progress.enabled() || hit == null || hit.entityHit != null || mc().world == null) return;
 			int[] p = {hit.blockX, hit.blockY, hit.blockZ};
 			int[] d = SIDES[hit.sideHit];
 			next = new int[] {p[0] + d[0], p[1] + d[1], p[2] + d[2]};
@@ -367,10 +414,14 @@ public final class Hooks {
 		try {
 			if (name == null || !(player instanceof AbstractClientPlayer)) return name;
 			AbstractClientPlayer p = (AbstractClientPlayer) player;
-			if (!Badge.wears(p.getUniqueID(), p.getName())) return name;
+			if (!Badge.wears(Game.it().uuid(p), p.getName())) return name;
+			//#if MC < 10700
+			return cloud() + name;
+			//#else
 			ITextComponent out = new TextComponentString(cloud());
 			out.appendSibling((ITextComponent) name);
 			return out;
+			//#endif
 		} catch (Throwable t) {
 			oops(t);
 			return name;
@@ -405,13 +456,32 @@ public final class Hooks {
 		}
 		java.util.UUID known = MET.get(name);
 		if (known != null || mc().world == null) return known;
-		for (Object p : mc().world.playerEntities) MET.put(((AbstractClientPlayer) p).getName(), ((AbstractClientPlayer) p).getUniqueID());
+		for (Object p : mc().world.playerEntities) MET.put(((AbstractClientPlayer) p).getName(), Game.it().uuid(p));
 		return MET.get(name);
 	}
 
+	//#if MC < 10700
+	private static java.lang.reflect.Method inTeam;
+
+	/** 1.6.1 has the same with another kind of team. */
+	private static String inTeam(Object team, String name) {
+		try {
+			if (inTeam == null)
+				for (java.lang.reflect.Method m : net.minecraft.scoreboard.ScorePlayerTeam.class.getMethods()) if (m.getName().equals("func_96667_a")) inTeam = m;
+			return (String) inTeam.invoke(null, team, name);
+		} catch (Exception e) {
+			return name;
+		}
+	}
+	//#endif
+
 	/** The same badge in the player list (Tab), which writes everyone's name with this. */
 	public static String tabName(Object team, String name) {
+		//#if MC >= 10700
 		String full = net.minecraft.scoreboard.ScorePlayerTeam.formatPlayerName((net.minecraft.scoreboard.Team) team, name);
+		//#else
+		String full = inTeam(team, name);
+		//#endif
 		try {
 			return name != null && Badge.wears(whose(name), name) ? cloud() + full : full;
 		} catch (Throwable t) {

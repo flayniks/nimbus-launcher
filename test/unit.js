@@ -278,7 +278,9 @@ test('builtin: which jar goes where', () => {
     assert.deepEqual(['1.14', '1.14.4', '1.15.2', '1.16.5', '1.17', '1.18.2', '1.19.2', '1.19.3', '1.19.4'].map((v) => f(loader, v)), ['1.14', '1.14', '1.15', '1.16', '1.17', '1.18', '1.19', '1.19.3', '1.19.4']);
   }
   assert.deepEqual(['1.7.10', '1.8', '1.8.9', '1.9', '1.9.4', '1.10', '1.10.2', '1.11', '1.11.2', '1.12', '1.12.2'].map((v) => f('forge', v)), ['1.7.10', '1.8', '1.8', '1.9', '1.9', '1.9', '1.9', '1.11', '1.11', '1.11', '1.11']);
-  assert.deepEqual(['1.6.4', '1.7.2', '1.13.2', '1.5.2'].map((v) => f('forge', v)), [null, null, null, null]);
+  assert.deepEqual(['1.6.1', '1.6.2', '1.6.3', '1.6.4', '1.7.2', '1.13.2'].map((v) => f('forge', v)), ['1.6', '1.6', '1.6', '1.6', '1.7.10', '1.13']);
+  assert.deepEqual(['1.5.2', '1.6', '1.7.9', '1.13', '1.13.1'].map((v) => f('forge', v)), [null, null, null, null, null]); // no Forge for those
+  assert.equal(f('fabric', '1.13.2'), null);
   assert.equal(f('fabric', '1.8.9'), null);
   assert.equal(f('neoforge', '1.19.4'), null);
   assert.equal(f('fabric', '1.19-pre1'), null);
@@ -362,6 +364,7 @@ test('builtin: the jar speaks Forge and NeoForge', async () => {
   // before 1.17 its own class names too
   const old = await classOf('forge', '1.16.5', 'GuiCanvas');
   assert.match(old.jar, /^nimbus-core-1\.16\.5-forge-/);
+  assert.equal(old.toml, 'splashscreen = true\nmaxThreads = -1\nversionCheck = true\ndefaultConfigPath = "defaultconfigs"\n', 'nothing in it for Forge to mend');
   assert.ok(old.text.includes('net/minecraft/client/renderer/Tessellator') && /func_\d+_/.test(old.text) && !/class_\d|method_\d/.test(old.text));
   assert.ok(old.zip.getEntry('assets/nimbus/icon.png') && old.zip.test(), 'the pictures are back in');
   // before 1.13 a jar of Forge's own kind, used as it is but with the pictures
@@ -371,6 +374,13 @@ test('builtin: the jar speaks Forge and NeoForge', async () => {
   assert.ok(older.zip.getEntry('dev/flayniks/nimbus/forge/Weaver.class') && older.zip.getEntry('assets/nimbus/icon.png') && /func_\d+_/.test(older.text));
   assert.equal(older.zip.readFile('dev/flayniks/nimbus/Hooks.class').readUInt16BE(6), 52);
   assert.equal(older.toml, null, 'they have no such window');
+  // 1.13.2: neither the old kind nor Mixin
+  const flat = await classOf('forge', '1.13.2', 'Hooks');
+  assert.match(flat.jar, /^nimbus-core-1\.13-\d+\.\d+\.\d+\.jar$/);
+  assert.equal(flat.zip.readAsText(JSON.parse(flat.zip.readAsText('META-INF/coremods.json')).nimbus).includes('function initializeCoreMod()'), true);
+  assert.match(flat.zip.readAsText('META-INF/mods.toml'), /versionRange = "\[1\.13\.2,1\.14\)"/);
+  assert.ok(flat.zip.getEntry('assets/nimbus/icon.png') && /func_\d+_/.test(flat.text) && !flat.zip.getEntry('nimbus.mixins.json'));
+  assert.equal(flat.toml, null);
   // the newest class file Java 8 can read
   assert.equal(old.zip.readFile('dev/flayniks/nimbus/GuiCanvas.class').readUInt16BE(6), 52);
   // every version Forge or NeoForge exist for has names
@@ -381,7 +391,35 @@ test('builtin: the jar speaks Forge and NeoForge', async () => {
   }
   // translated once, then kept
   const kept = fs.readdirSync(path.join(paths.cache, 'nimbus-core'));
-  assert.equal(kept.length, 5);
+  assert.equal(kept.length, 6);
+});
+
+test('builtin: Forge 1.14–1.20 finds its settings whole', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nimbus-fml-'));
+  const paths = createPaths(root);
+  const insts = new Instances(paths);
+  const builtin = new Builtin(path.join(root, 'no-jars'));
+  const after = async (mcVersion, text, loader = 'forge') => {
+    const inst = await insts.create({ name: mcVersion, mcVersion, loader });
+    const file = path.join(paths.gameDir(inst.id), 'config', 'fml.toml');
+    if (text !== null) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); }
+    await builtin.ensure(paths, insts, inst);
+    const first = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+    await builtin.ensure(paths, insts, inst);
+    assert.equal(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null, first, 'once is enough');
+    return first;
+  };
+  const whole = 'splashscreen = true\nmaxThreads = -1\nversionCheck = true\ndefaultConfigPath = "defaultconfigs"\n';
+  assert.equal(await after('1.14.4', null), whole);
+  assert.equal(await after('1.18.2', ''), whole, 'emptied by a crash');
+  assert.equal(await after('1.19.2', null), `${whole}disableOptimizedDFU = true\n`);
+  assert.equal(await after('1.20', null), `${whole}disableOptimizedDFU = true\n`);
+  // what an older launcher put in goes, what the player set stays
+  assert.equal(await after('1.16.5', 'earlyWindowControl = false\n#mine\nmaxThreads = 2\nsplashscreen = false\n'), 'versionCheck = true\ndefaultConfigPath = "defaultconfigs"\n#mine\nmaxThreads = 2\nsplashscreen = false\n');
+  // already Forge's own work: left alone, whatever else it knows
+  for (const text of ['versionCheck = false\nsplashscreen = true\nmaxThreads = -1\n', `${whole}other = 1\n`]) assert.equal(await after('1.17.1', text), text);
+  // the others don't read it back while they write it
+  for (const [v, loader] of [['1.12.2'], ['1.13.2'], ['1.20.1'], ['1.21.1'], ['1.16.5', 'fabric'], ['1.20.1', 'neoforge']]) assert.equal(await after(v, null, loader), null);
 });
 
 test('builtin: Mixin comes along where Forge has none', async () => {

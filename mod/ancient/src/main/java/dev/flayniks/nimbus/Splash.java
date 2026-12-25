@@ -1,19 +1,22 @@
 package dev.flayniks.nimbus;
 
-import java.util.Iterator;
 import org.lwjgl.opengl.Display;
 import org.lwjgl.opengl.GL11;
+//#if MC >= 10700
+import java.util.Iterator;
+//#endif
 //#if MC >= 10800
 import net.minecraftforge.fml.common.ProgressManager;
-//#else
+//#elif MC >= 10700
 import cpw.mods.fml.common.ProgressManager;
 //#endif
 
-/** The loading screen: over Forge's own, on the thread Forge draws that from. */
+/** The loading screen: over Forge's own, on the thread Forge draws that from (or see EarlyScreen). */
 final class Splash {
 	private Splash() {
 	}
 
+	//#if MC >= 10700
 	private static long born = -1L;
 	private static float shown;
 
@@ -49,6 +52,11 @@ final class Splash {
 		} catch (Throwable ignored) {
 			// bars come and go on the other thread
 		}
+		paint(shown, now - born);
+	}
+	//#endif
+
+	static void paint(float at, long age) {
 		int w = Math.max(1, Display.getWidth());
 		int h = Math.max(1, Display.getHeight());
 		int s = 1;
@@ -61,7 +69,7 @@ final class Splash {
 		GL11.glPushMatrix();
 		GL11.glLoadIdentity();
 		GuiCanvas c = new GuiCanvas((w + s - 1) / s, (h + s - 1) / s, s);
-		NimbusArt.loading(c, shown, 1f, 1f, true, now - born, false);
+		NimbusArt.loading(c, at, 1f, 1f, true, age, false);
 		c.done();
 		GL11.glPopMatrix();
 		GL11.glMatrixMode(GL11.GL_PROJECTION);

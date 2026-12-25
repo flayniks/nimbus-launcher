@@ -1,6 +1,5 @@
 package dev.flayniks.nimbus;
 
-import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
@@ -46,7 +45,11 @@ public final class PageScreen extends GuiScreen {
 	/** The game's own click. */
 	static void click() {
 		net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getMinecraft();
-		new GuiButton(0, 0, 0, "").playPressSound(mc.getSoundHandler());
+		//#if MC >= 10700
+		new net.minecraft.client.gui.GuiButton(0, 0, 0, "").playPressSound(mc.getSoundHandler());
+		//#else
+		mc.soundManager.playSoundFX("random.click", 1f, 1f);
+		//#endif
 	}
 
 	@Override

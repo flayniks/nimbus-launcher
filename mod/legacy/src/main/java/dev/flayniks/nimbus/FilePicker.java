@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
-import net.minecraft.client.Minecraft;
 //#if MC >= 11500
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -54,7 +53,7 @@ final class FilePicker {
 				failed = true;
 			}
 			boolean fail = failed;
-			Minecraft.getInstance().execute(() -> {
+			Game.it().later(() -> {
 				chosen.accept(out);
 				if (fail) fallback.run();
 			});

@@ -5,7 +5,6 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,10 +22,8 @@ import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.monster.IMob;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.InventoryPlayer;
-import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.server.integrated.IntegratedServer;
-import net.minecraft.world.EnumDifficulty;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.Display;
@@ -39,7 +36,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.client.gui.GuiPlayerInfo;
 //#endif
 
-/** Minecraft 1.7.10 to 1.12.2, as Nimbus sees it. */
+/** Minecraft 1.6.1 to 1.12.2, as Nimbus sees it. */
 public final class GameImpl extends Game {
 	private static Minecraft mc() {
 		return Minecraft.getMinecraft();
@@ -64,17 +61,51 @@ public final class GameImpl extends Game {
 
 	@Override
 	public String token() {
+		//#if MC >= 10700
 		return mc().getSession().getToken();
+		//#else
+		return session(1);
+		//#endif
 	}
+
+	//#if MC < 10700
+	/** 1.6 knows only one long word about you: "token:", the token, ":" and your id. */
+	private static String session(int part) {
+		String s = mc().getSession().getSessionID();
+		String[] p = s == null ? new String[0] : s.split(":");
+		return p.length > part ? p[part] : "";
+	}
+
+	private static UUID mine;
+
+	/** It doesn't know anyone else's id, only names; so theirs is the one a name has where nobody signs in. */
+	private static UUID idOf(String name) {
+		if (mine == null) {
+			String id = session(2);
+			mine = id.length() == 32 ? UUID.fromString(id.replaceFirst("(.{8})(.{4})(.{4})(.{4})(.{12})", "$1-$2-$3-$4-$5")) : new UUID(0, 0);
+		}
+		if (mine.getMostSignificantBits() != 0 && name.equals(mc().getSession().getUsername())) return mine;
+		return IDS.computeIfAbsent(name, n -> UUID.nameUUIDFromBytes(("OfflinePlayer:" + n).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+	}
+
+	private static final Map<String, UUID> IDS = new java.util.concurrent.ConcurrentHashMap<>();
+	//#endif
 
 	@Override
 	public long millis() {
 		return Minecraft.getSystemTime();
 	}
 
+	private static final java.util.Queue<Runnable> LATER = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
 	@Override
 	public void later(Runnable r) {
-		mc().addScheduledTask(r);
+		LATER.add(r); // the game itself has a list like this only since 1.7.10
+	}
+
+	/** Once a tick, on the game's own thread. */
+	static void runLater() {
+		for (Runnable r; (r = LATER.poll()) != null;) r.run();
 	}
 
 	@Override
@@ -252,12 +283,18 @@ public final class GameImpl extends Game {
 		m.slot = p.inventory.currentItem;
 		m.dimension = p.dimension == 0 ? "minecraft:overworld" : p.dimension == -1 ? "minecraft:the_nether" : p.dimension == 1 ? "minecraft:the_end" : "dimension " + p.dimension;
 		//#if MC >= 10800
-		m.peaceful = mc.world.getDifficulty() == EnumDifficulty.PEACEFUL;
+		m.peaceful = mc.world.getDifficulty() == net.minecraft.world.EnumDifficulty.PEACEFUL;
+		//#elif MC >= 10700
+		m.peaceful = mc.world.difficultySetting == net.minecraft.world.EnumDifficulty.PEACEFUL;
 		//#else
-		m.peaceful = mc.world.difficultySetting == EnumDifficulty.PEACEFUL;
+		m.peaceful = mc.world.difficultySetting == 0;
 		//#endif
+		//#if MC >= 10700
 		m.paused = mc.isGamePaused();
-		m.players = mc.world.playerEntities.size();
+		//#else
+		m.paused = mc.currentScreen != null && mc.currentScreen.doesGuiPauseGame() && mc.getIntegratedServer() != null && !mc.getIntegratedServer().getPublic();
+		//#endif
+		m.players = present().size();
 		m.creative = p.capabilities.isCreativeMode;
 		m.spectator = spectator(p);
 		m.flying = p.capabilities.isFlying;
@@ -277,9 +314,20 @@ public final class GameImpl extends Game {
 		return m;
 	}
 
+	/**
+	 * The players who are really there. The game's own list isn't quite that: one whose chunk went away and came back
+	 * is in it twice, and when they leave for good only one of the two is taken out.
+	 */
+	private static List<EntityPlayer> present() {
+		List<EntityPlayer> all = new ArrayList<>();
+		if (mc().world == null) return all;
+		for (Object p : mc().world.playerEntities) if (!((EntityPlayer) p).isDead && !all.contains(p)) all.add((EntityPlayer) p);
+		return all;
+	}
+
 	@Override
 	public Collection<?> players() {
-		return mc().world == null ? Collections.emptyList() : mc().world.playerEntities;
+		return present();
 	}
 
 	@Override
@@ -289,7 +337,11 @@ public final class GameImpl extends Game {
 
 	@Override
 	public UUID uuid(Object player) {
+		//#if MC >= 10700
 		return ((EntityPlayer) player).getUniqueID();
+		//#else
+		return idOf(((EntityPlayer) player).getName());
+		//#endif
 	}
 
 	@Override
@@ -425,7 +477,11 @@ public final class GameImpl extends Game {
 		for (int i = 0; i < inv.getSizeInventory(); i++) {
 			ItemStack s = inv.getStackInSlot(i);
 			if (none(s)) continue;
-			if (String.valueOf(Item.REGISTRY.getNameForObject(s.getItem())).endsWith(":fish")) n += count(s);
+			//#if MC >= 10700
+			if (String.valueOf(net.minecraft.item.Item.REGISTRY.getNameForObject(s.getItem())).endsWith(":fish")) n += count(s);
+			//#else
+			if (s.itemID == 349) n += count(s);
+			//#endif
 		}
 		return n;
 	}
@@ -464,17 +520,25 @@ public final class GameImpl extends Game {
 
 	// ------------------------------------------------------------------ for the HUD
 
+	private static boolean down(net.minecraft.client.settings.KeyBinding k) {
+		//#if MC >= 10700
+		return k.isKeyDown();
+		//#else
+		return k.pressed;
+		//#endif
+	}
+
 	@Override
 	public boolean control(int which) {
 		GameSettings o = mc().gameSettings;
 		return switch (which) {
-			case KEY_FORWARD -> o.keyBindForward.isKeyDown();
-			case KEY_LEFT -> o.keyBindLeft.isKeyDown();
-			case KEY_BACK -> o.keyBindBack.isKeyDown();
-			case KEY_RIGHT -> o.keyBindRight.isKeyDown();
-			case KEY_JUMP -> o.keyBindJump.isKeyDown();
-			case KEY_ATTACK -> o.keyBindAttack.isKeyDown();
-			default -> o.keyBindUseItem.isKeyDown();
+			case KEY_FORWARD -> down(o.keyBindForward);
+			case KEY_LEFT -> down(o.keyBindLeft);
+			case KEY_BACK -> down(o.keyBindBack);
+			case KEY_RIGHT -> down(o.keyBindRight);
+			case KEY_JUMP -> down(o.keyBindJump);
+			case KEY_ATTACK -> down(o.keyBindAttack);
+			default -> down(o.keyBindUseItem);
 		};
 	}
 
@@ -553,9 +617,35 @@ public final class GameImpl extends Game {
 		//#endif
 	}
 
+	//#if MC < 10700
+	private static java.lang.reflect.Field serverField;
+	//#endif
+
+	/** Joined straight from the launcher, the game doesn't note which server it is. */
+	private static String address() {
+		if (mc().getIntegratedServer() != null || mc().getConnection() == null) return null;
+		java.net.SocketAddress a = mc().getConnection().getNetworkManager().getRemoteAddress();
+		if (!(a instanceof java.net.InetSocketAddress)) return null;
+		java.net.InetSocketAddress at = (java.net.InetSocketAddress) a;
+		return at.getHostString() + (at.getPort() == 25565 ? "" : ":" + at.getPort());
+	}
+
 	@Override
 	public String server() {
-		return mc().getCurrentServerData() == null ? null : mc().getCurrentServerData().serverIP;
+		//#if MC >= 10700
+		return mc().getCurrentServerData() == null ? address() : mc().getCurrentServerData().serverIP;
+		//#else
+		try {
+			if (serverField == null) {
+				serverField = Minecraft.class.getDeclaredField("field_71422_O");
+				serverField.setAccessible(true);
+			}
+			net.minecraft.client.multiplayer.ServerData at = (net.minecraft.client.multiplayer.ServerData) serverField.get(mc());
+			return at == null ? address() : at.serverIP;
+		} catch (ReflectiveOperationException e) {
+			return null;
+		}
+		//#endif
 	}
 
 	@Override
@@ -626,14 +716,49 @@ public final class GameImpl extends Game {
 		}
 	}
 
+	/** Up to 1.7.2 it's kept from 0 to 1, for 70 to 110 degrees; since then as it is. */
+	private static float fov(GameSettings o) {
+		//#if MC >= 10800
+		return o.fovSetting;
+		//#else
+		if (o.fovSetting >= 20f) sinceFov = true;
+		return sinceFov ? o.fovSetting : 70f + o.fovSetting * 40f;
+		//#endif
+	}
+
+	//#if MC < 10800
+	private static boolean sinceFov;
+	//#endif
+
+	//#if MC < 10700
+	/** 1.6 has four distances, in chunks, and three caps, in frames. */
+	private static final int[] FAR = {16, 8, 4, 2};
+	private static final int[] FAST = {260, 120, 35};
+
+	/** The one of `all` to go to from `now` when asked for `want`: the nearest, but never the same one. */
+	private static int step(int[] all, int now, int want) {
+		int best = now;
+		for (int i = 0; i < all.length; i++) {
+			if (i == now || (all[i] > all[now]) != (want > all[now]) || want == all[now]) continue;
+			if (best == now || Math.abs(all[i] - want) < Math.abs(all[best] - want)) best = i;
+		}
+		return best;
+	}
+	//#endif
+
 	private static Object read(Opt which) {
 		GameSettings o = mc().gameSettings;
 		return switch (which) {
-			case FOV -> (Object) Math.round(o.fovSetting);
+			case FOV -> (Object) Math.round(fov(o));
 			case SENSITIVITY -> (double) o.mouseSensitivity;
 			case GAMMA -> (double) o.gammaSetting;
+			//#if MC >= 10700
 			case RENDER_DISTANCE -> o.renderDistanceChunks;
 			case FRAMERATE -> o.limitFramerate;
+			//#else
+			case RENDER_DISTANCE -> FAR[o.renderDistance & 3];
+			case FRAMERATE -> FAST[Math.floorMod(o.limitFramerate, 3)];
+			//#endif
 			case VSYNC -> o.enableVsync;
 			case PARTICLES -> o.particleSetting;
 			//#if MC >= 10800
@@ -661,8 +786,13 @@ public final class GameImpl extends Game {
 		try {
 			switch (which) {
 				case FOV, SENSITIVITY, GAMMA -> bendOption(which, value);
+				//#if MC >= 10700
 				case RENDER_DISTANCE -> o.renderDistanceChunks = Math.max(2, Math.min(32, whole(value)));
 				case FRAMERATE -> o.limitFramerate = Math.max(10, Math.min(260, whole(value)));
+				//#else
+				case RENDER_DISTANCE -> o.renderDistance = step(FAR, o.renderDistance & 3, whole(value));
+				case FRAMERATE -> o.limitFramerate = step(FAST, Math.floorMod(o.limitFramerate, 3), whole(value));
+				//#endif
 				case VSYNC -> {
 					o.enableVsync = (Boolean) value;
 					Display.setVSyncEnabled(o.enableVsync);
@@ -699,7 +829,14 @@ public final class GameImpl extends Game {
 		GameSettings o = mc().gameSettings;
 		float v = ((Number) value).floatValue();
 		switch (which) {
+			//#if MC >= 10800
 			case FOV -> o.fovSetting = v;
+			//#else
+			case FOV -> {
+				fov(o);
+				o.fovSetting = sinceFov ? v : (v - 70f) / 40f;
+			}
+			//#endif
 			case SENSITIVITY -> o.mouseSensitivity = v;
 			case GAMMA -> o.gammaSetting = v;
 			default -> {
