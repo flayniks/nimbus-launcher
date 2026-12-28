@@ -1,5 +1,6 @@
 package dev.flayniks.nimbus;
 
+import org.lwjgl.input.Keyboard;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.AbstractClientPlayer;
 import net.minecraft.client.gui.GuiIngameMenu;
@@ -98,6 +99,21 @@ public final class Hooks {
 		}
 	}
 
+	private static long lastKey;
+
+	/** After the game takes something from a list; it's the keyboard's when that has a new event. */
+	public static void key() {
+		try {
+			if (!Keyboard.isCreated()) return;
+			long at = Keyboard.getEventNanoseconds();
+			if (at == lastKey) return;
+			lastKey = at;
+			if (Keyboard.getEventKey() == Keyboard.KEY_F8) Clips.key(Keyboard.getEventKeyState());
+		} catch (Throwable t) {
+			oops(t);
+		}
+	}
+
 	private static GuiScreen drawing;
 
 	public static void beforeScreen() {
@@ -122,10 +138,9 @@ public final class Hooks {
 			GuiCanvas on = new GuiCanvas();
 			decorate(on, s, mx, my);
 			on.done();
-			NimbusLan.watch();
-			GameStatus.frame();
 			GuiCanvas c = new GuiCanvas();
 			CrazyFx.afterScreen(c, s, mx, my);
+			NimbusHud.overMenu(c);
 			c.done();
 		} catch (Throwable t) {
 			oops(t);
@@ -154,7 +169,6 @@ public final class Hooks {
 			if (m.title) NimbusArt.badge(c, now - m.born);
 			else NimbusArt.badgeAt(c, 6, 4, now - m.born);
 			m.paint(c, mx, my);
-			if (!m.title) NimbusLan.draw(c);
 		} else if ((s instanceof GuiInventory || s instanceof GuiContainerCreative) && NimbusConfig.on("inventory.watermark", true)) {
 			if (bag != s) {
 				bag = s;

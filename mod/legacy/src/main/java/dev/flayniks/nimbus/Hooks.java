@@ -62,10 +62,9 @@ public final class Hooks {
 		MouseHandler mouse = Minecraft.getInstance().mouseHandler;
 		int mx = (int) (mouse.xpos() * Compat.window().getGuiScaledWidth() / Math.max(1, Compat.window().getScreenWidth()));
 		int my = (int) (mouse.ypos() * Compat.window().getGuiScaledHeight() / Math.max(1, Compat.window().getScreenHeight()));
-		NimbusLan.watch();
-		GameStatus.frame();
 		GuiCanvas c = new GuiCanvas();
 		CrazyFx.afterScreen(c, drawing, mx, my);
+		NimbusHud.overMenu(c);
 		c.done();
 		drawing = null;
 	}

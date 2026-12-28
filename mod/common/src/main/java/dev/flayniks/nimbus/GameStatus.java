@@ -42,6 +42,6 @@ public final class GameStatus {
 		if (s.equals(last) && now - sentAt < 30_000) return;
 		last = s;
 		sentAt = now;
-		NimbusLan.post("status", o);
+		Bridge.tell("status", o);
 	}
 }

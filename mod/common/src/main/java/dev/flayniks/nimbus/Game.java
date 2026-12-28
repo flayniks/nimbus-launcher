@@ -21,6 +21,9 @@ public abstract class Game {
 	public static final int KEY_N = 78;
 	public static final int KEY_G = 71;
 	public static final int KEY_F8 = 297;
+	public static final int KEY_SPACE = 32;
+	public static final int KEY_ARROW_RIGHT = 262;
+	public static final int KEY_ARROW_LEFT = 263;
 	public static final int KEY_ENTER = 257;
 	public static final int KEY_KEYPAD_ENTER = 335;
 
@@ -98,6 +101,12 @@ public abstract class Game {
 	public abstract Object makeTexture(byte[] png, String name) throws IOException;
 
 	public abstract void releaseTexture(Object id);
+
+	/** A picture without anything on it yet, for paintPicture(); the id goes into Canvas.image. Drawn smoothly at other sizes, where the game can. */
+	public abstract Object makePicture(int w, int h, String name) throws IOException;
+
+	/** Puts new pixels on one of those: red, green, blue and alpha for each, row by row from the top. */
+	public abstract void paintPicture(Object id, int w, int h, byte[] rgba) throws IOException;
 
 	/** The system's "open file" window for a PNG; gives null when cancelled. */
 	public abstract void pickPng(Consumer<String> done);
@@ -224,6 +233,9 @@ public abstract class Game {
 
 	/** Opens the singleplayer world on a local port (what "Open to LAN" does); the port, or -1. */
 	public abstract int publishLan();
+
+	/** Leaves the world you're in, if there is one (yours gets saved), and goes to the server at an address. */
+	public abstract void connect(String address, String name) throws Exception;
 
 	// ------------------------------------------------------------------ the game's own options
 

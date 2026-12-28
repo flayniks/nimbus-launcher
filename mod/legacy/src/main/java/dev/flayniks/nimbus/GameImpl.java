@@ -1,5 +1,8 @@
 package dev.flayniks.nimbus;
 
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.ConnectScreen;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Collection;
@@ -35,6 +38,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.player.PlayerModelPart;
 import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
+//#if MC >= 11700
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
+//#endif
 //#if MC >= 11903
 import net.minecraft.core.registries.BuiltInRegistries;
 //#else
@@ -223,7 +229,17 @@ public final class GameImpl extends Game {
 
 	@Override
 	public void releaseTexture(Object id) {
-		mc().getTextureManager().release((ResourceLocation) id);
+		Compat.releaseTexture(id);
+	}
+
+	@Override
+	public Object makePicture(int w, int h, String name) {
+		return Compat.makePicture(w, h, name);
+	}
+
+	@Override
+	public void paintPicture(Object id, int w, int h, byte[] rgba) throws IOException {
+		Compat.paintPicture(id, w, h, rgba);
 	}
 
 	@Override
@@ -666,6 +682,26 @@ public final class GameImpl extends Game {
 		} catch (Throwable t) {
 			return -1;
 		}
+	}
+
+	@Override
+	public void connect(String address, String name) {
+		Minecraft mc = mc();
+		if (mc.level != null) {
+			mc.level.disconnect();
+			//#if MC >= 11400
+			mc.clearLevel();
+			//#else
+			mc.setLevel(null);
+			//#endif
+		}
+		ServerData to = new ServerData(name, address, false);
+		Screen back = new JoinMultiplayerScreen(new TitleScreen());
+		//#if MC >= 11700
+		ConnectScreen.startConnecting(back, mc, ServerAddress.parseString(address), to);
+		//#else
+		mc.setScreen(new ConnectScreen(back, mc, to));
+		//#endif
 	}
 
 	// ------------------------------------------------------------------ the game's own options

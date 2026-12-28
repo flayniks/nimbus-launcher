@@ -67,6 +67,8 @@ jobs:
         run: |
           echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          # 2.7.0-beta is called "2.7.0 BETA"
+          echo "shown=$(node -p "require('./package.json').version.replace(/-beta(?:\.(\d+))?$/, (_, n) => ' BETA' + (n ? ' ' + n : ''))")" >> "$GITHUB_OUTPUT"
 
       - name: Stable download name
         run: cp "dist/Nimbus-Launcher-Setup-${{ steps.version.outputs.version }}.exe" dist/Nimbus-Launcher-Setup.exe
@@ -82,7 +84,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: nimbus-v${{ steps.version.outputs.version }}
-          name: Nimbus Launcher ${{ steps.version.outputs.version }}
+          name: Nimbus Launcher ${{ steps.version.outputs.shown }}
           target_commitish: ${{ steps.version.outputs.sha }}
           make_latest: 'true'
           files: |

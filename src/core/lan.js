@@ -6,9 +6,11 @@
 //   friend          presses Join → a join request goes to the host through the friends
 //                   service → Nimbus Core shows "NICK wants to join your world" → Y or N.
 //   yes             the two launchers connect directly with WebRTC (the handshake travels
-//                   through the friends service). The friend's launcher opens a local port,
-//                   starts their Minecraft pointed at it, and every TCP connection is carried
-//                   over a data channel to the host's world. No port forwarding, no server.
+//                   through the friends service). The friend's launcher opens a local port and
+//                   every TCP connection to it is carried over a data channel to the host's
+//                   world. No port forwarding, no server. A Minecraft that's already open on
+//                   the right version is told to go there by itself (they may have pressed Join
+//                   in its own Nimbus menu); otherwise the launcher starts one.
 const EventEmitter = require('events');
 const http = require('http');
 const net = require('net');
@@ -16,6 +18,21 @@ const crypto = require('crypto');
 
 const ASK_TIMEOUT = 90_000;
 const CONNECT_TIMEOUT = 30_000;
+/** A game that hasn't asked for news for this long isn't listening. */
+const LISTENING = 10_000;
+/** How long a finished visit's address keeps working, for going straight back in. */
+const LINGER = 120_000;
+const OVER = ['failed', 'done', 'cancelled'];
+
+/** Versions that speak the same protocol, so their games can meet. */
+const TOGETHER = [
+  ['1.7.2', '1.7.3', '1.7.4', '1.7.5'], ['1.7.6', '1.7.7', '1.7.8', '1.7.9', '1.7.10'],
+  ['1.8', '1.8.1', '1.8.2', '1.8.3', '1.8.4', '1.8.5', '1.8.6', '1.8.7', '1.8.8', '1.8.9'],
+  ['1.9.3', '1.9.4'], ['1.10', '1.10.1', '1.10.2'], ['1.11.1', '1.11.2'], ['1.16.4', '1.16.5'], ['1.18', '1.18.1'],
+  ['1.19.1', '1.19.2'], ['1.20', '1.20.1'], ['1.20.3', '1.20.4'], ['1.20.5', '1.20.6'], ['1.21', '1.21.1'], ['1.21.2', '1.21.3'],
+  ['1.21.7', '1.21.8'], ['1.21.9', '1.21.10'], ['26.1', '26.1.1', '26.1.2'],
+];
+const canMeet = (a, b) => Boolean(a) && (a === b || TOGETHER.some((g) => g.includes(a) && g.includes(b)));
 
 class Lan extends EventEmitter {
   /**
@@ -29,19 +46,25 @@ class Lan extends EventEmitter {
     this.launcher = launcher;
     this.friends = friends;
     this.netWindow = netWindow;
-    this.hosting = null; // { port, world, mc, loader }
-    this.events = []; // waiting for Nimbus Core to collect
+    this.hosting = null; // { port, world, mc, loader, game }
+    this.news = new Map(); // instance id -> what its Nimbus Core has still to collect
+    this.heard = new Map(); // instance id -> when it last did
+    this.actions = {}; // more things the game can ask for (main.js adds them)
     this.requests = new Map(); // host: id -> { from, name, at, timer }
     this.approved = new Map(); // host: id -> { from, name }
-    this.joining = null; // joiner: { id, to, name, status, address, error }
+    this.joining = null; // joiner: { id, to, name, status, address, error, game: the instance that asked or goes there }
     this.waiters = new Map(); // id:kind -> resolve
     this.sessions = new Map(); // sid -> { role, sockets: Map(cid -> socket), server }
     this.seq = 0;
     friends.on('message', (m) => this.onMessage(m).catch(() => {}));
     launcher.on('game-state', (e) => {
-      if (e.running || launcher.running.size > 0) return;
-      this.gameStatus = null;
-      if (this.hosting) this.stopHosting();
+      if (e.running) return;
+      this.news.delete(e.instanceId);
+      this.heard.delete(e.instanceId);
+      if (this.hosting && (this.hosting.game === e.instanceId || !launcher.running.size)) this.stopHosting();
+      const j = this.joining;
+      if (j && (j.game === e.instanceId || j.instanceId === e.instanceId) && ['ready', 'playing'].includes(j.status)) this.endJoin();
+      if (!launcher.running.size) this.gameStatus = null;
     });
   }
 
@@ -59,7 +82,8 @@ class Lan extends EventEmitter {
 
   async bridgeRequest(req, res, token) {
     // each game's address says which game it is: /<token>~<instance>/<action>
-    const [, who = '', action] = req.url.split('?')[0].split('/');
+    const url = new URL(req.url, 'http://bridge');
+    const [, who = '', action] = url.pathname.split('/');
     const [t, game = null] = who.split('~').map(decodeURIComponent);
     const reply = (data, status = 200) => {
       res.writeHead(status, { 'content-type': 'application/json' });
@@ -78,6 +102,7 @@ class Lan extends EventEmitter {
         world: String(body.world || 'World').slice(0, 60),
         mc: String(body.mc || ''),
         loader: String(body.loader || ''),
+        game,
       };
       this.friends.hot(20_000);
       this.changed();
@@ -106,19 +131,83 @@ class Lan extends EventEmitter {
         lan: Boolean(body.lan),
       };
       // the hosted world is gone (left, or another world opened): friends shouldn't see it any more
-      if (this.hosting && (where !== 'singleplayer' || !this.gameStatus.lan)) this.stopHosting();
+      if (this.hosting && (this.hosting.game ?? game) === game && (where !== 'singleplayer' || !this.gameStatus.lan)) this.stopHosting();
+      this.arrived(game, where, this.gameStatus.server);
       this.emit('game-status', this.gameStatus);
       return reply({ ok: true });
     }
+    if (action === 'news') {
+      // Nimbus Core asks every second or two, so what it's told here is done right away
+      this.heard.set(game, Date.now());
+      const events = this.news.get(game) || [];
+      this.news.delete(game);
+      return reply({ events, hosting: this.hosting?.game === game, joining: this.joinState(game) });
+    }
     if (action === 'events') {
-      const out = this.events.splice(0);
-      return reply({ events: out, hosting: Boolean(this.hosting) });
+      // Nimbus Core up to 2.6
+      const events = this.news.get(game) || [];
+      this.news.delete(game);
+      return reply({ events, hosting: Boolean(this.hosting) });
+    }
+    if (action === 'friends') {
+      this.friends.hot(15_000);
+      return reply(this.friendsFor(game));
+    }
+    if (action === 'join' && req.method === 'POST') {
+      try {
+        await this.join(String(body.uuid || ''), { game });
+        return reply({ ok: true, joining: this.joinState(game) });
+      } catch (err) {
+        return reply({ ok: false, error: err.message });
+      }
+    }
+    if (action === 'join-cancel' && req.method === 'POST') {
+      await this.cancelJoin();
+      return reply({ ok: true });
     }
     if (action === 'decide' && req.method === 'POST') {
       await this.decide(String(body.id || ''), Boolean(body.allow));
       return reply({ ok: true });
     }
+    if (Object.hasOwn(this.actions, action || '')) {
+      const answer = await this.actions[action]({ game, query: url.searchParams, body, req, res });
+      return answer === undefined ? undefined : reply(answer);
+    }
     return reply({ error: 'unknown' }, 404);
+  }
+
+  /** Something for one game's Nimbus Core to know. */
+  tell(game, event) {
+    const list = this.news.get(game) || [];
+    list.push(event);
+    this.news.set(game, list.slice(-50));
+  }
+
+  /** Where a join stands, as the game shows it. */
+  joinState(game) {
+    const j = this.joining;
+    if (!j || j.left || ['done', 'cancelled'].includes(j.status)) return null;
+    return { id: j.id, uuid: j.to, name: j.name, world: j.world || '', mc: j.mc || '', status: j.status, error: j.error || null, note: j.note || null, here: j.game === game };
+  }
+
+  /** The Nimbus LAN page in the game's own menu. */
+  friendsFor(game) {
+    const s = this.friends.snapshot();
+    const mine = this.launcher.running.get(game)?.instance;
+    const rank = (f) => (f.hosting ? 2 : 0) + (f.online ? 1 : 0);
+    return {
+      signedIn: Boolean(s.signedIn),
+      error: s.error || null,
+      friends: [...(s.friends || [])].sort((a, b) => rank(b) - rank(a) || a.name.localeCompare(b.name)).map((f) => ({
+        uuid: f.uuid, name: f.name, online: Boolean(f.online), seen: f.seen || 0,
+        playing: f.status === 'playing' && f.playing ? { mc: f.playing.mc || '', loader: f.playing.loader || '' } : null,
+        hosting: f.hosting ? { mc: f.hosting.mc || '', loader: f.hosting.loader || '', world: f.hosting.world || '', fits: canMeet(mine?.mcVersion, f.hosting.mc) } : null,
+      })),
+      hosting: this.hosting?.game === game ? this.hosting.world : null,
+      requests: this.hosting?.game === game ? [...this.requests.entries()].map(([id, r]) => ({ id, uuid: r.from, name: r.name })) : [],
+      guests: this.hosting?.game === game ? [...this.approved.values()].map((a) => a.name) : [],
+      joining: this.joinState(game),
+    };
   }
 
   hostingInfo() {
@@ -129,6 +218,7 @@ class Lan extends EventEmitter {
     this.hosting = null;
     for (const r of this.requests.values()) clearTimeout(r.timer);
     this.requests.clear();
+    this.approved.clear();
     for (const [sid, s] of this.sessions) if (s.role === 'host') this.closeSession(sid);
     this.friends.hot(20_000);
     this.changed();
@@ -158,7 +248,7 @@ class Lan extends EventEmitter {
       const id = String(data.id);
       const timer = setTimeout(() => this.decide(id, false, 'They did not answer in time.').catch(() => {}), ASK_TIMEOUT);
       this.requests.set(id, { from: m.from, name: m.name, at: Date.now(), timer });
-      this.events.push({ type: 'join-request', id, name: m.name, uuid: m.from });
+      this.tell(this.hosting.game, { type: 'join-request', id, name: m.name, uuid: m.from });
       this.changed();
       this.emit('request', { id, name: m.name });
       return;
@@ -168,7 +258,7 @@ class Lan extends EventEmitter {
       if (r) {
         clearTimeout(r.timer);
         this.requests.delete(String(data.id));
-        this.events.push({ type: 'join-cancel', id: String(data.id), name: m.name });
+        this.tell(this.hosting?.game, { type: 'join-cancel', id: String(data.id), name: m.name });
         this.changed();
       }
       return;
@@ -194,7 +284,9 @@ class Lan extends EventEmitter {
     this.requests.delete(id);
     if (allow && this.hosting) {
       this.approved.set(id, { from: r.from, name: r.name });
-      this.events.push({ type: 'joining', id, name: r.name });
+      this.tell(this.hosting.game, { type: 'joining', id, name: r.name });
+    } else if (this.hosting) {
+      this.tell(this.hosting.game, { type: 'decided', id, name: r.name });
     }
     await this.friends.relay(r.from, 'join-reply', {
       id, allow: Boolean(allow && this.hosting), reason: allow ? null : reason || `${this.friends.state.me?.name || 'The host'} said no.`,
@@ -204,16 +296,22 @@ class Lan extends EventEmitter {
   }
 
   // ------------------------------------------------------------------ joining a friend
-  async join(uuid) {
-    if (this.joining && !['failed', 'done', 'cancelled'].includes(this.joining.status)) throw new Error('Already joining someone.');
+  /** @param {string|null} [opts.game] the running instance it was asked from */
+  async join(uuid, { game = null } = {}) {
+    const last = this.joining;
+    if (last && !OVER.includes(last.status)) {
+      // back from an earlier visit: that one is over
+      if (['ready', 'playing'].includes(last.status) && !this.sessions.get(last.id)?.sockets.size) this.endJoin();
+      else throw new Error(last.status === 'playing' ? `You're still in ${last.name}'s world.` : `Already joining ${last.name}.`);
+    }
     const friend = (this.friends.state.friends || []).find((f) => f.uuid === uuid);
     if (!friend) throw new Error('That friend is not in your list.');
     if (!friend.hosting) throw new Error(`${friend.name} is not hosting a world right now.`);
     const id = crypto.randomBytes(8).toString('hex');
-    this.joining = { id, to: uuid, name: friend.name, world: friend.hosting.world, mc: friend.hosting.mc, status: 'asking' };
+    this.joining = { id, to: uuid, name: friend.name, world: friend.hosting.world, mc: friend.hosting.mc, status: 'asking', game };
     this.changed();
     this.run(id, friend).catch((err) => {
-      if (this.joining?.id !== id) return;
+      if (this.joining?.id !== id || OVER.includes(this.joining.status)) return; // cancelled meanwhile
       this.joining = { ...this.joining, status: 'failed', error: err.message };
       this.closeSession(id);
       this.changed();
@@ -221,9 +319,41 @@ class Lan extends EventEmitter {
     return this.state();
   }
 
+  /** The visit is over. */
+  endJoin() {
+    const j = this.joining;
+    if (!j || OVER.includes(j.status)) return;
+    this.closeSession(j.id);
+    this.joining = { ...j, status: 'done' };
+    this.changed();
+  }
+
+  /** What a game says about where it is, for the one that was sent to a friend's world. */
+  arrived(game, where, server) {
+    const j = this.joining;
+    if (!j || j.game !== game || !j.address) return;
+    if (j.status === 'ready' && where === 'multiplayer' && server === j.address) {
+      this.joining = { ...j, status: 'playing', note: null };
+      this.changed();
+    }
+    // out again: the way back stays open for a bit, but the next friend can be asked
+    if (j.status === 'playing') j.left = where !== 'multiplayer' || server !== j.address;
+  }
+
+  /** The way to the friend's world closes when nothing has used it for a while. */
+  idle(sid, ms) {
+    const s = this.sessions.get(sid);
+    if (!s || s.role !== 'join') return;
+    clearTimeout(s.idleTimer);
+    s.idleTimer = setTimeout(() => {
+      if (!s.sockets.size && this.joining?.id === sid && ['ready', 'playing'].includes(this.joining.status)) this.endJoin();
+    }, ms);
+    s.idleTimer.unref?.();
+  }
+
   async cancelJoin() {
     const j = this.joining;
-    if (!j) return this.state();
+    if (!j || OVER.includes(j.status)) return this.state();
     if (j.status === 'asking') await this.friends.relay(j.to, 'join-cancel', { id: j.id }).catch(() => {});
     this.closeSession(j.id);
     this.resolve(`${j.id}:reply`, { allow: false, reason: 'cancelled' });
@@ -234,7 +364,7 @@ class Lan extends EventEmitter {
 
   async run(id, friend) {
     const step = (patch) => {
-      if (this.joining?.id !== id) throw new Error('cancelled');
+      if (this.joining?.id !== id || OVER.includes(this.joining.status)) throw new Error('cancelled');
       this.joining = { ...this.joining, ...patch };
       this.changed();
     };
@@ -253,7 +383,7 @@ class Lan extends EventEmitter {
     await this.friends.relay(friend.uuid, 'signal', { id, role: 'offer', sdp: offer });
     const answer = await this.wait(`${id}:answer`, CONNECT_TIMEOUT, `${friend.name}'s launcher did not answer.`);
     this.cmd({ type: 'remote-sdp', sid: id, sdp: answer.sdp });
-    await Promise.race([connected, new Promise((_, rej) => setTimeout(() => rej(new Error(`Could not reach ${friend.name}'s computer.`)), CONNECT_TIMEOUT))]);
+    await Promise.race([connected, new Promise((_, rej) => setTimeout(() => rej(new Error(`Could not reach ${friend.name}'s computer.`)), CONNECT_TIMEOUT).unref?.())]);
 
     // a local address Minecraft can connect to; each connection rides its own data channel
     session.server = net.createServer((socket) => this.carry(id, socket));
@@ -261,25 +391,49 @@ class Lan extends EventEmitter {
     const address = `127.0.0.1:${session.server.address().port}`;
     step({ status: 'starting', address });
 
+    // a Minecraft that's open on the right version goes there by itself
+    const byHand = `Minecraft is already open: Multiplayer → Direct Connection → ${address}`;
+    const game = this.pickGame(this.joining.mc, this.joining.game);
+    if (game !== null) {
+      step({ status: 'ready', game });
+      this.idle(id, LINGER);
+      const event = { type: 'connect', id, address, name: friend.name, world: this.joining.world || '' };
+      this.tell(game, event);
+      setTimeout(() => {
+        // it stopped listening just now: say how to get there by hand
+        if (this.joining?.id === id && this.joining.status === 'ready' && this.news.get(game)?.includes(event)) step({ note: byHand });
+      }, LISTENING).unref?.();
+      return;
+    }
+
     // start the matching Minecraft pointed at that address
     if (process.env.NIMBUS_LAN_NO_LAUNCH === '1') {
       step({ status: 'ready', note: `Connect to ${address}` });
       return;
     }
     const inst = await this.pickInstance(this.joining.mc, this.joining.loader);
-    if (this.launcher.running.size > 0) {
-      step({ status: 'ready', note: `Minecraft is already open: Multiplayer → Direct Connection → ${address}` });
+    if (this.launcher.running.has(inst.id)) {
+      step({ status: 'ready', note: byHand });
+      this.idle(id, LINGER * 5);
       return;
     }
-    step({ status: 'starting', instanceId: inst.id, instanceName: inst.name });
+    step({ status: 'starting', instanceId: inst.id, instanceName: inst.name, mc: inst.mcVersion });
     await this.launcher.launch(inst.id, { joinServer: address });
     step({ status: 'playing' });
+  }
+
+  /** The running instance to send to a world on `mc`: the one it was asked from, or any other that fits and listens. */
+  pickGame(mc, asked) {
+    const fits = ([id, run]) => canMeet(run.instance?.mcVersion, mc) && Date.now() - (this.heard.get(id) || 0) < LISTENING;
+    const all = [...this.launcher.running].filter(fits).map(([id]) => id);
+    return all.includes(asked) ? asked : all[0] ?? null;
   }
 
   /** An instance on the host's Minecraft version (same loader if we have one), made if missing. */
   async pickInstance(mc, loader) {
     const all = await this.launcher.instances.list();
-    const same = all.filter((i) => i.mcVersion === mc);
+    const exact = all.filter((i) => i.mcVersion === mc);
+    const same = exact.length ? exact : all.filter((i) => canMeet(i.mcVersion, mc));
     const pick = same.find((i) => i.loader === loader) || same.find((i) => i.loader === 'fabric' || i.loader === 'quilt') || same[0];
     if (pick) return pick;
     return this.launcher.instances.create({ name: `Nimbus LAN ${mc}`, mcVersion: mc, loader: loader === 'fabric' || loader === 'quilt' ? loader : 'vanilla' });
@@ -310,7 +464,9 @@ class Lan extends EventEmitter {
   pipeSocket(sid, cid, socket) {
     socket.on('data', (data) => this.cmd({ type: 'send', sid, cid, data: new Uint8Array(data) }));
     socket.on('close', () => {
-      this.sessions.get(sid)?.sockets.delete(cid);
+      const s = this.sessions.get(sid);
+      s?.sockets.delete(cid);
+      if (s && !s.sockets.size) this.idle(sid, LINGER);
       this.cmd({ type: 'close-channel', sid, cid });
     });
     socket.on('error', () => socket.destroy());
@@ -324,6 +480,13 @@ class Lan extends EventEmitter {
       case 'local-sdp': session.onLocalSdp?.(msg.sdp); break;
       case 'state':
         session.onState?.(msg.state);
+        if (['failed', 'closed'].includes(msg.state) && session.role === 'host') {
+          // that friend has left
+          this.approved.delete(msg.sid);
+          this.closeSession(msg.sid);
+          this.changed();
+          break;
+        }
         if (['failed', 'closed'].includes(msg.state) && session.role === 'join' && this.joining?.id === msg.sid && ['ready', 'playing', 'starting'].includes(this.joining.status)) {
           this.joining = { ...this.joining, status: 'failed', error: 'The connection to your friend dropped.' };
           this.changed();
@@ -353,6 +516,7 @@ class Lan extends EventEmitter {
   closeSession(sid) {
     const s = this.sessions.get(sid);
     if (!s) return;
+    clearTimeout(s.idleTimer);
     for (const sock of s.sockets.values()) sock.destroy();
     s.server?.close();
     this.sessions.delete(sid);
@@ -375,4 +539,4 @@ class Lan extends EventEmitter {
   }
 }
 
-module.exports = { Lan };
+module.exports = { Lan, canMeet };

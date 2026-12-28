@@ -1,5 +1,11 @@
 package dev.flayniks.nimbus;
 
+import net.minecraft.network.chat.Component;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.ConnectScreen;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
 import com.mojang.blaze3d.platform.NativeImage;
@@ -7,13 +13,16 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.client.Minecraft;
@@ -143,6 +152,12 @@ public final class Compat {
 		return leftButton;
 	}
 
+	/** Whether a key event's number is F8's, which only one of the two libraries counts as that. */
+	public static boolean isF8(int key) {
+		keyDown(Game.KEY_F8); // finds out which one it is
+		return key == (sdl ? toSdl(Game.KEY_F8) : Game.KEY_F8);
+	}
+
 	private static int toSdl(int glfwKey) {
 		return switch (glfwKey) {
 			case 344 -> 229; // right shift
@@ -153,6 +168,9 @@ public final class Compat {
 			case 297 -> 65; // F8 (replay clips)
 			case 257 -> 40; // Enter
 			case 335 -> 88; // keypad Enter
+			case 32 -> 44; // space
+			case 262 -> 79; // right
+			case 263 -> 80; // left
 			default -> glfwKey;
 		};
 	}
@@ -252,10 +270,16 @@ public final class Compat {
 	public static Object makeTexture(byte[] png, String name) throws IOException {
 		NativeImage image = NativeImage.read(new ByteArrayInputStream(png));
 		Identifier id = Identifier.fromNamespaceAndPath("nimbus", name);
+		if (register(id, image, false)) image.close(); // it's on the graphics card
+		return id;
+	}
+
+	/** True when the picture isn't needed any more after that. */
+	private static boolean register(Identifier id, NativeImage image, boolean smooth) throws IOException {
 		if (!providers) {
 			try {
 				Until26_3.register(id, image);
-				return id;
+				return false;
 			} catch (LinkageError e) {
 				providers = true;
 			}
@@ -264,28 +288,74 @@ public final class Compat {
 		try {
 			String at = "net.minecraft.client.renderer.texture.";
 			Class<?> resources = Class.forName(at + "TextureResources");
-			Supplier<String> label = () -> "nimbus " + name;
-			Object texture = resources.getMethod("from2dImage", Supplier.class, NativeImage.class).invoke(null, label, image);
+			Supplier<String> label = () -> "nimbus " + id;
+			Object texture = null;
+			if (smooth) {
+				for (Method m : resources.getMethods()) {
+					if (m.getName().equals("from2dImage") && m.getParameterCount() == 3) texture = m.invoke(null, label, image, Pixels.sampler(m.getParameterTypes()[2]));
+				}
+			}
+			if (texture == null) texture = resources.getMethod("from2dImage", Supplier.class, NativeImage.class).invoke(null, label, image);
 			Object provider = Class.forName(at + "ExternalTextureProvider").getConstructor(resources).newInstance(texture);
 			var textures = Minecraft.getInstance().getTextureManager();
 			textures.getClass().getMethod("registerProvider", Identifier.class, Class.forName(at + "TextureProvider")).invoke(textures, id, provider);
 		} catch (ReflectiveOperationException e) {
 			throw new IOException("no way to make a texture", e);
 		}
-		return id;
+		return true;
 	}
 
 	private static boolean providers;
+	/** From 26.4 on: what the pictures of makePicture were painted on. */
+	private static final Map<Object, NativeImage> SHEETS = new HashMap<>();
+
+	/** A texture to put pixels on with paintPicture. */
+	public static Object makePicture(int w, int h, String name) throws IOException {
+		NativeImage image = new NativeImage(w, h, true);
+		Identifier id = Identifier.fromNamespaceAndPath("nimbus", name);
+		if (register(id, image, true)) SHEETS.put(id, image);
+		return id;
+	}
+
+	public static void paintPicture(Object id, int w, int h, byte[] rgba) throws IOException {
+		if (!providers) {
+			Until26_3.paint((Identifier) id, w, h, rgba);
+			return;
+		}
+		NativeImage image = SHEETS.get(id);
+		if (image == null) throw new IOException("no such picture");
+		Pixels.fill(image, w, h, rgba);
+		register((Identifier) id, image, true); // the one before is thrown away
+	}
 
 	/** Apart from the rest, so that Java only looks for these classes where they still are. */
 	private static final class Until26_3 {
 		static void register(Identifier id, NativeImage image) {
 			Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(() -> "nimbus " + id, image));
 		}
+
+		private static java.lang.reflect.Field sampler;
+
+		static void paint(Identifier id, int w, int h, byte[] rgba) throws IOException {
+			if (!(Minecraft.getInstance().getTextureManager().getTexture(id) instanceof DynamicTexture texture)) throw new IOException("no such picture");
+			Pixels.fill(texture.getPixels(), w, h, rgba);
+			texture.upload();
+			try {
+				if (sampler == null) {
+					sampler = AbstractTexture.class.getDeclaredField("sampler");
+					sampler.setAccessible(true);
+				}
+				sampler.set(texture, Pixels.sampler(sampler.getType()));
+			} catch (ReflectiveOperationException e) {
+				Net.oops("smooth pictures", e);
+			}
+		}
 	}
 
 	public static void releaseTexture(Object id) {
 		Minecraft.getInstance().getTextureManager().release((Identifier) id);
+		NativeImage sheet = SHEETS.remove(id);
+		if (sheet != null) sheet.close();
 	}
 
 	/** Part of a texture (u and v from 0 to 1) over [x, x+w) x [y, y+h). */
@@ -374,6 +444,14 @@ public final class Compat {
 			// no world to open
 		}
 		return -1;
+	}
+
+	/** Out of the world you're in, as "Save and quit" (or "Disconnect") does it, and to the server at an address. */
+	public static void connect(String address, String name) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.level != null) mc.disconnectFromWorld(Component.translatable("menu.savingLevel"));
+		ServerData data = new ServerData(name, address, ServerData.Type.OTHER);
+		ConnectScreen.startConnecting(new JoinMultiplayerScreen(new TitleScreen()), mc, ServerAddress.parseString(address), data, false, null);
 	}
 
 	@SuppressWarnings({"unchecked", "rawtypes"})

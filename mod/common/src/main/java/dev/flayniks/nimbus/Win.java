@@ -8,7 +8,8 @@ package dev.flayniks.nimbus;
 abstract class Win extends Page {
 	enum Tab {
 		HUD("HUD", "hud"), SPEED("Performance", "speed"), TOOLS("Utilities", "tools"), FX("Animations", "star"),
-		TEXTS("Your texts", "text"), SKINS("Skins & Capes", "shirt"), POWERS("Powers", "power");
+		TEXTS("Your texts", "text"), SKINS("Skins & Capes", "shirt"), LAN("Nimbus LAN", "world"), GALLERY("Gallery", "picture"),
+		POWERS("Powers", "power");
 
 		final String name;
 		final String icon;
@@ -75,6 +76,12 @@ abstract class Win extends Page {
 			case SKINS:
 				p = new SkinsPage(parent);
 				break;
+			case LAN:
+				p = new LanPage(parent);
+				break;
+			case GALLERY:
+				p = new GalleryPage(parent);
+				break;
 			case POWERS:
 				p = new PowersPage(parent);
 				break;
@@ -104,6 +111,7 @@ abstract class Win extends Page {
 		int each = Math.min(21, room / Tab.values().length);
 		for (Tab t : Tab.values()) {
 			if (t == Tab.POWERS && !hasPowers()) continue;
+			if ((t == Tab.LAN || t == Tab.GALLERY) && !Bridge.there()) continue; // started without the launcher
 			add(t.name, wx1 + 2, y, side, each, () -> {
 				if (t != tab()) go(t);
 			}).kind("tab", t.ordinal(), t);

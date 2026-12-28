@@ -12,7 +12,7 @@ async function call(channel, ...args) {
   return res.data;
 }
 
-const EVENTS = new Set(['task', 'game:log', 'game:state', 'boost:step', 'win:state', 'update:state', 'friends:state', 'friends:message', 'lan:state', 'cosmetics:state', 'cosmetics:coins', 'game:doctor', 'content:updates', 'clip:saved']);
+const EVENTS = new Set(['task', 'game:log', 'game:state', 'boost:step', 'win:state', 'update:state', 'friends:state', 'friends:message', 'lan:state', 'cosmetics:state', 'cosmetics:coins', 'game:doctor', 'content:updates', 'clip:saved', 'gallery:changed']);
 
 contextBridge.exposeInMainWorld('nimbus', {
   platform: process.platform,

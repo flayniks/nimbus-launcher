@@ -19,6 +19,7 @@ var HOOKS = {
 		['END', null, 'loaded', '()V', 'func_71384_a'],
 		['END', null, 'tick', '()V', 'func_71407_l']
 	],
+	'net.minecraft.client.KeyboardListener': [['START', null, 'key', '()V', 'func_197961_a']],
 	'net.minecraft.util.ResourceLocation': [['END', null, 'named', '()V', '<init>']],
 	'net.minecraft.client.renderer.GameRenderer': [['AFTER', 'func_175180_a', 'hud', '()V', 'func_195458_a']],
 	'net.minecraftforge.client.ForgeHooksClient': [

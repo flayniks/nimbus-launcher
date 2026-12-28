@@ -14,33 +14,42 @@ public final class Clips {
 	private static boolean was;
 	private static volatile boolean saving;
 
-	/** Every frame, from the HUD and the menus. */
+	/** Every frame, in the world and in menus. */
 	public static void tick() {
 		boolean down;
 		try {
-			down = NimbusConfig.on("clips.key", true) && Game.it().keyDown(Game.KEY_F8);
+			down = Game.it().keyDown(Game.KEY_F8);
 		} catch (Throwable t) {
 			down = false;
 		}
-		if (down && !was) save();
+		key(down);
+	}
+
+	/**
+	 * F8 went down or up. The game's own key events come here as well: a quick tap while the game hangs for a
+	 * moment is over before the next frame looks.
+	 */
+	public static void key(boolean down) {
+		boolean press = down && !was;
 		was = down;
+		if (press && NimbusConfig.on("clips.key", true)) save();
 	}
 
 	private static void save() {
-		String bridge = System.getProperty("nimbus.bridge");
-		if (Net.blank(bridge)) {
+		if (!Bridge.there()) {
 			NimbusLan.notice("Replay clips need the Nimbus Launcher", 3000);
 			return;
 		}
 		if (saving) return;
 		saving = true;
-		NimbusLan.notice("Saving your clip…", 8000);
+		NimbusLan.notice("Saving your clip…", 130_000);
 		Net.POOL.execute(() -> {
 			try {
-				JsonObject o = Net.json(Net.post(bridge + "/clip", "{}", 20_000).text()).getAsJsonObject();
-				if (o.has("ok") && o.get("ok").getAsBoolean()) {
+				// the launcher gives up on its own after two minutes
+				JsonObject o = Bridge.post("clip", new JsonObject(), 130_000);
+				if (Bridge.yes(o, "ok")) {
 					int s = o.has("seconds") ? o.get("seconds").getAsInt() : 0;
-					NimbusLan.notice("Clip saved" + (s > 0 ? " (" + s + " s)" : "") + ", find it in the launcher's Gallery", 5000);
+					NimbusLan.notice("Clip saved" + (s > 0 ? " (" + s + " s)" : "") + ". Watch it in Nimbus Menu, Gallery", 6000);
 				} else {
 					NimbusLan.notice(o.has("error") ? o.get("error").getAsString() : "Couldn't save the clip", 6000);
 				}

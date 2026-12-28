@@ -399,7 +399,9 @@ async function boot() {
     });
   });
   // F8 in game saved a replay clip
+  api.on('gallery:changed', () => store.reloadGallery?.()); // deleted from inside the game
   api.on('clip:saved', (e) => {
+    store.reloadGallery?.();
     toast('ok', 'Clip saved', `${e.seconds} seconds${e.sound ? ' with sound' : ''}. It's in Gallery → Clips.`, { timeout: 6000, actions: [{ label: 'Watch', run: () => go('gallery', { tab: 'clips' }) }] });
   });
   // mod loading failed and the game is showing its error window: the doctor's take, right away

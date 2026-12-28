@@ -170,6 +170,29 @@ final class Ui {
 		return s.substring(0, end).trim() + dots;
 	}
 
+	/** How many real pixels one of our units is. */
+	static float scale(Canvas c) {
+		return Math.max(1f, Game.it().framebuffer()[0] / (float) Math.max(1, c.width()));
+	}
+
+	/** A picture `pw` by `ph` pixels big, as large as it fits into a box, in the middle of it; back comes where it is. */
+	static int[] photo(Canvas c, Object id, int pw, int ph, int x1, int y1, int x2, int y2) {
+		float s = scale(c);
+		float k = Math.min((x2 - x1) * s / pw, (y2 - y1) * s / ph);
+		if (Math.abs(k - 1f) < 0.02f) k = 1f; // pixel for pixel
+		int w = Math.round(pw * k);
+		int h = Math.round(ph * k);
+		int x = Math.round(((x1 + x2) * s - w) / 2f);
+		int y = Math.round(((y1 + y2) * s - h) / 2f);
+		c.push(x / s, y / s, 1f / s);
+		try {
+			c.image(id, 0, 0, w, h);
+		} finally {
+			c.pop();
+		}
+		return new int[] {Math.round(x / s), Math.round(y / s), Math.round((x + w) / s), Math.round((y + h) / s)};
+	}
+
 	/** Word-wrapped text; gives back how many lines it took. */
 	static int wrap(Canvas c, String s, int x, int y, int max, int color) {
 		StringBuilder line = new StringBuilder();
@@ -213,6 +236,14 @@ final class Ui {
 		icon("plus", ".........", "....#....", "....#....", "....#....", ".#######.", "....#....", "....#....", "....#....", ".........");
 		icon("edit", "......##.", ".....####", "....####.", "...####..", "..####...", ".####....", ".###.....", ".#.......", ".........");
 		icon("world", "..#####..", ".##.#.##.", "#..###..#", "#########", "#..###..#", "#########", "#..###..#", ".##.#.##.", "..#####..");
+		icon("picture", "#########", "#.......#", "#.##....#", "#.##..#.#", "#....####", "#.#.#####", "#########", "#########", ".........");
+		icon("play", ".........", "..#......", "..###....", "..#####..", "..#######", "..#####..", "..###....", "..#......", ".........");
+		icon("pause", ".........", "..##.##..", "..##.##..", "..##.##..", "..##.##..", "..##.##..", "..##.##..", "..##.##..", ".........");
+		icon("trash", "...###...", "#########", ".........", ".#######.", ".#.#.#.#.", ".#.#.#.#.", ".#.#.#.#.", ".#.#.#.#.", ".#######.");
+		icon("folder", ".........", "####.....", "#########", "#########", "#########", "#########", "#########", "#########", ".........");
+		icon("copy", "######...", "#....#...", "#.######.", "#.#....#.", "#.#....#.", "###....#.", "..#....#.", "..######.", ".........");
+		icon("sound", "....#....", "...##..#.", "####.#..#", "####..#.#", "####..#.#", "####..#.#", "####.#..#", "...##..#.", "....#....");
+		icon("mute", "....#....", "...##....", "####.....", "####.#.#.", "####..#..", "####.#.#.", "####.....", "...##....", "....#....");
 		icon("person", "...###...", "...###...", "...###...", ".........", ".#######.", ".#######.", ".#######.", "...###...", "...#.#...");
 	}
 

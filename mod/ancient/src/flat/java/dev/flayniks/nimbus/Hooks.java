@@ -117,6 +117,11 @@ public final class Hooks {
 
 	private static Screen drawing;
 
+	/** The game is told about a key: a quick tap can be over before the next frame looks. */
+	public static void key() {
+		Clips.tick();
+	}
+
 	public static void beforeScreen() {
 		try {
 			drawing = mc().screen;
@@ -140,10 +145,9 @@ public final class Hooks {
 			GuiCanvas on = new GuiCanvas();
 			decorate(on, s, mx, my);
 			on.done();
-			NimbusLan.watch();
-			GameStatus.frame();
 			GuiCanvas c = new GuiCanvas();
 			CrazyFx.afterScreen(c, s, mx, my);
+			NimbusHud.overMenu(c);
 			c.done();
 		} catch (Throwable t) {
 			oops(t);
@@ -187,7 +191,6 @@ public final class Hooks {
 		if (s == title) NimbusArt.badge(c, age);
 		else NimbusArt.badgeAt(c, 6, 4, age);
 		buttons.paint(c, mx, my);
-		if (s instanceof PauseScreen) NimbusLan.draw(c);
 	}
 
 	/** Menu background: the Nimbus landscape or your picture instead of the spinning panorama. */

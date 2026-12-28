@@ -87,6 +87,15 @@ final class Net {
 		return in == null ? null : bytes(in);
 	}
 
+	private static final java.util.Set<String> TOLD = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+	/** Something didn't work that the game can do without: said once in the log. */
+	static void oops(String what, Throwable t) {
+		if (!TOLD.add(what + t)) return;
+		System.err.println("[Nimbus] Trouble with " + what + ": " + t);
+		if (System.getProperty("nimbus.debug") != null) t.printStackTrace();
+	}
+
 	static JsonElement json(String s) {
 		return new JsonParser().parse(s);
 	}

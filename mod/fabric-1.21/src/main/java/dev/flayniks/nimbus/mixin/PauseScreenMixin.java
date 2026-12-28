@@ -3,7 +3,6 @@ package dev.flayniks.nimbus.mixin;
 import dev.flayniks.nimbus.GuiCanvas;
 import dev.flayniks.nimbus.MenuButtons;
 import dev.flayniks.nimbus.NimbusArt;
-import dev.flayniks.nimbus.NimbusLan;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.PauseScreen;
@@ -34,7 +33,7 @@ public abstract class PauseScreenMixin extends Screen {
 		for (Button b : nimbus$buttons.widgets()) this.addWidget(b);
 	}
 
-	/** The buttons, and Nimbus LAN's "wants to join" question above the menu's blur. */
+	/** The buttons, above the menu's blur. */
 	@Inject(method = "render", at = @At("TAIL"), require = 0)
 	private void nimbus$paint(GuiGraphics graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
 		GuiCanvas canvas = new GuiCanvas(graphics);
@@ -42,6 +41,5 @@ public abstract class PauseScreenMixin extends Screen {
 			NimbusArt.badgeAt(canvas, 6, 4, System.nanoTime() / 1_000_000L - nimbus$shown);
 			nimbus$buttons.paint(canvas, mouseX, mouseY);
 		}
-		NimbusLan.draw(canvas);
 	}
 }

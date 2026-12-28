@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.platform.Window;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
@@ -11,7 +12,6 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.world.entity.Entity;
 //#if MC >= 11600
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 //#endif
 //#if MC < 11900
 import net.minecraft.network.chat.TextComponent;
@@ -190,6 +190,51 @@ public final class Compat {
 		//#else
 		return Minecraft.getInstance().getTextureManager().register("nimbus/" + name, new DynamicTexture(image));
 		//#endif
+	}
+
+	/** The pictures of makePicture, by their names. */
+	private static final java.util.Map<Object, DynamicTexture> PICTURES = new java.util.HashMap<>();
+
+	/** A texture to put pixels on with paintPicture. */
+	public static Object makePicture(int w, int h, String name) {
+		DynamicTexture texture = new DynamicTexture(new NativeImage(w, h, false));
+		//#if MC >= 11600
+		ResourceLocation id = new ResourceLocation("nimbus", name);
+		Minecraft.getInstance().getTextureManager().register(id, texture);
+		//#else
+		ResourceLocation id = Minecraft.getInstance().getTextureManager().register("nimbus/" + name, texture);
+		//#endif
+		PICTURES.put(id, texture);
+		return id;
+	}
+
+	public static void paintPicture(Object id, int w, int h, byte[] rgba) throws IOException {
+		DynamicTexture texture = PICTURES.get(id);
+		NativeImage image = texture == null ? null : texture.getPixels();
+		if (image == null) throw new IOException("no such picture");
+		int size = w * h * 4;
+		if (rgba.length < size || image.getWidth() != w || image.getHeight() != h) throw new IOException("not that size");
+		long at = 0;
+		try {
+			// two numbers in there: where the pixels are, and how much room they take
+			for (java.lang.reflect.Field f : NativeImage.class.getDeclaredFields()) {
+				if (f.getType() != long.class || java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+				f.setAccessible(true);
+				long v = f.getLong(image);
+				if (v != size) at = v;
+			}
+		} catch (ReflectiveOperationException e) {
+			throw new IOException("no way to the pixels", e);
+		}
+		if (at == 0) throw new IOException("the picture is closed");
+		org.lwjgl.system.MemoryUtil.memByteBuffer(at, size).put(rgba, 0, size);
+		texture.upload(); // leaves it bound, and blocky at other sizes
+		texture.setFilter(true, false);
+	}
+
+	public static void releaseTexture(Object id) {
+		PICTURES.remove(id);
+		Minecraft.getInstance().getTextureManager().release((ResourceLocation) id);
 	}
 
 	//#if MC >= 11500

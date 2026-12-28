@@ -2,7 +2,7 @@
 // Click one to see it big; send it to a friend, copy it, use it as the launcher background,
 // find it or bin it.
 import { h, icon, clear, fail, ok, modal, confirmDialog, fmtBytes, fmtAgo } from '../ui.js';
-import { api } from '../store.js';
+import { api, store } from '../store.js';
 import { sendToFriend } from '../share.js';
 
 let lastTab = 'shots';
@@ -118,6 +118,8 @@ export function render(page, params = {}) {
     draw();
   }
 
+  // a clip was saved, or something deleted from inside the game
+  store.reloadGallery = () => { if (page.isConnected) load(); };
   draw();
   load();
 }

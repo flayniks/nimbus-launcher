@@ -12,6 +12,7 @@ const { services } = require('./services');
 const DEFAULT_API = 'https://nimbus-launcher.netlify.app/api';
 const SLOW = 15_000;
 const FAST = 2_500;
+const HOSTING = 5_000; // a friend who asks to join shouldn't have to wait long before you hear of it
 const BAN_CHECK = 5 * 60_000;
 
 /** An error the service sent because this account or launcher is banned. */
@@ -223,7 +224,7 @@ class Friends extends EventEmitter {
       this.update({ error: offline ? "Can't reach Nimbus friends right now. Trying again soon." : err.message, offline });
     } finally {
       this.beating = false;
-      this.schedule(Date.now() < this.hotUntil ? FAST : SLOW);
+      this.schedule(Date.now() < this.hotUntil ? FAST : this.hosting() ? HOSTING : SLOW);
     }
   }
 

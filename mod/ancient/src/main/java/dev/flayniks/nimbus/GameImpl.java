@@ -1,5 +1,9 @@
 package dev.flayniks.nimbus;
 
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.multiplayer.GuiConnecting;
+import net.minecraft.client.gui.GuiMultiplayer;
+import net.minecraft.client.gui.GuiMainMenu;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -201,6 +205,16 @@ public final class GameImpl extends Game {
 	@Override
 	public void releaseTexture(Object id) {
 		GL11.glDeleteTextures((Integer) id);
+	}
+
+	@Override
+	public Object makePicture(int w, int h, String name) {
+		return Compat.paint(0, w, h, new byte[w * h * 4]);
+	}
+
+	@Override
+	public void paintPicture(Object id, int w, int h, byte[] rgba) {
+		Compat.paint((Integer) id, w, h, rgba);
 	}
 
 	@Override
@@ -691,6 +705,35 @@ public final class GameImpl extends Game {
 		} catch (Throwable t) {
 			return -1;
 		}
+	}
+
+	@Override
+	public void connect(String address, String name) throws Exception {
+		Minecraft mc = mc();
+		if (mc.world != null) {
+			mc.world.sendQuittingDisconnectingPacket();
+			mc.loadWorld(null);
+		}
+		ServerData to = null;
+		for (java.lang.reflect.Constructor<?> k : ServerData.class.getConstructors()) {
+			Class<?>[] p = k.getParameterTypes();
+			if (p.length < 2 || p[0] != String.class || p[1] != String.class) continue;
+			if (p.length == 2) to = (ServerData) k.newInstance(name, address);
+			else if (p.length == 3 && p[2] == boolean.class) to = (ServerData) k.newInstance(name, address, false);
+		}
+		GuiScreen back = new GuiMultiplayer(new GuiMainMenu());
+		// Forge has to know, or its half of the handshake never starts
+		for (String at : new String[] {"net.minecraftforge.fml.client.FMLClientHandler", "cpw.mods.fml.client.FMLClientHandler"}) {
+			try {
+				Class<?> forge = Class.forName(at);
+				Object it = forge.getMethod("instance").invoke(null);
+				forge.getMethod("connectToServer", GuiScreen.class, ServerData.class).invoke(it, back, to);
+				return;
+			} catch (ClassNotFoundException | NoSuchMethodException e) {
+				// 1.6 doesn't need telling
+			}
+		}
+		mc.displayGuiScreen(new GuiConnecting(back, mc, to));
 	}
 
 	// ------------------------------------------------------------------ the game's own options

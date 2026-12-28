@@ -1802,3 +1802,94 @@ test('gallery: clips saved in the spare folder show too', async () => {
   assert.equal(parseClipName('Nimbus clip 2026-12-28 18-04-11 (Survival) 2.mp4').label, '2026-12-28 18:04:11');
   await fs.promises.rm(root, { recursive: true });
 });
+
+/** Nimbus LAN with everything around it made up: messages to friends are kept, and the network always works. */
+async function madeUpLan(running) {
+  const { Lan } = require('../src/core/lan');
+  const EventEmitter = require('events');
+  const sent = [];
+  const friends = Object.assign(new EventEmitter(), { state: { me: { name: 'Alex' }, friends: [] }, hot() {}, snapshot() { return { signedIn: true, error: null, ...this.state }; }, relay: async (to, type, data) => { sent.push({ to, type, ...data }); } });
+  const launcher = Object.assign(new EventEmitter(), { running: new Map(Object.entries(running).map(([id, mcVersion]) => [id, { instance: { id, mcVersion } }])) });
+  const lan = new Lan({ launcher, friends, netWindow: () => ({ send: (m) => { if (m.type === 'offer') setImmediate(() => lan.netEvent({ type: 'local-sdp', sid: m.sid, sdp: 'offer' })); if (m.type === 'remote-sdp') setImmediate(() => lan.netEvent({ type: 'state', sid: m.sid, state: 'connected' })); } }) });
+  const base = await lan.startBridge();
+  const get = async (id, what) => (await fetch(`${base}~${id}/${what}`)).json();
+  const post = async (id, what, body = {}) => (await fetch(`${base}~${id}/${what}`, { method: 'POST', body: JSON.stringify(body) })).json();
+  const until = async (fn) => { for (let i = 0; i < 100; i++) { const v = await fn(); if (v) return v; await new Promise((r) => setTimeout(r, 10)); } throw new Error('never happened'); };
+  return { lan, launcher, friends, sent, get, post, until };
+}
+
+test('Nimbus LAN: a friend\'s world is joined from the game\'s own menu, by the game that asked', async () => {
+  const { canMeet } = require('../src/core/lan');
+  assert.ok(canMeet('1.21', '1.21.1') && canMeet('1.8.9', '1.8') && canMeet('26.4.1', '26.4.1'));
+  assert.ok(!canMeet('1.21.1', '1.21.2') && !canMeet(undefined, '1.21') && !canMeet('', ''));
+
+  const { lan, friends, sent, get, post, until } = await madeUpLan({ one: '1.21.1', two: '1.8.9' });
+  try {
+    friends.state.friends = [
+      { uuid: 'c', name: 'Zoe', online: false, seen: 5 },
+      { uuid: 'b', name: 'Steve', online: true, seen: 9, hosting: { mc: '1.21', loader: 'fabric', world: 'Island' } },
+      { uuid: 'a', name: 'Bob', online: true, seen: 9, status: 'playing', playing: { mc: '1.12.2', loader: 'forge' } },
+    ];
+    await Promise.all([get('one', 'news'), get('two', 'news')]);
+    const page = await get('one', 'friends');
+    assert.deepEqual(page.friends.map((f) => f.name), ['Steve', 'Bob', 'Zoe'], 'who can be joined comes first');
+    assert.equal(page.friends[0].hosting.fits, true);
+    assert.equal((await get('two', 'friends')).friends[0].hosting.fits, false, '1.8.9 can\'t go to a 1.21 world');
+    assert.deepEqual(page.friends[1].playing, { mc: '1.12.2', loader: 'forge' });
+
+    assert.match((await post('one', 'join', { uuid: 'a' })).error, /not hosting/);
+    const r = await post('one', 'join', { uuid: 'b' });
+    assert.equal(r.joining.status, 'asking');
+    assert.equal(r.joining.here, true);
+    assert.equal((await get('two', 'news')).joining.here, false);
+    assert.match((await post('one', 'join', { uuid: 'b' })).error, /Already joining Steve/);
+    assert.equal(sent[0].type, 'join-request');
+
+    await lan.onMessage({ type: 'join-reply', from: 'b', data: { id: r.joining.id, allow: true, mc: '1.21', loader: 'fabric' } });
+    await until(() => sent.some((m) => m.role === 'offer'));
+    await lan.onMessage({ type: 'signal', from: 'b', data: { id: r.joining.id, role: 'answer', sdp: 'answer' } });
+    const go = await until(async () => (await get('one', 'news')).events.find((e) => e.type === 'connect'));
+    assert.match(go.address, /^127\.0\.0\.1:\d+$/);
+    assert.equal(go.name, 'Steve');
+    assert.deepEqual((await get('two', 'news')).events, [], 'only the game that asked goes there');
+    assert.equal((await get('one', 'news')).joining.status, 'ready');
+
+    await post('one', 'status', { where: 'multiplayer', server: go.address });
+    assert.equal((await get('one', 'news')).joining.status, 'playing');
+    await post('one', 'status', { where: 'menu' });
+    assert.equal((await get('one', 'news')).joining, null, 'back in the menu');
+    assert.equal((await post('one', 'join', { uuid: 'b' })).ok, true, 'and straight back in');
+    assert.deepEqual(await post('one', 'join-cancel'), { ok: true });
+    assert.equal((await get('one', 'news')).joining, null);
+    assert.ok(sent.some((m) => m.type === 'join-cancel'));
+  } finally { lan.cancelJoin(); lan.server.close(); lan.server.closeAllConnections(); }
+});
+
+test('Nimbus LAN: friends who knock are the hosting game\'s to answer; saying no, and what goes wrong, is told', async () => {
+  const { lan, friends, sent, get, post, until } = await madeUpLan({ one: '1.21.1', two: '1.21.1' });
+  try {
+    await post('two', 'host', { port: 1, world: 'Castle', mc: '1.21.1', loader: 'fabric' });
+    await post('one', 'status', { where: 'menu' });
+    assert.ok(lan.hosting, 'another game going to its menu closes nothing');
+    await lan.onMessage({ type: 'join-request', from: 'b', name: 'Steve', data: { id: 'k1' } });
+    await lan.onMessage({ type: 'join-request', from: 'c', name: 'Zoe', data: { id: 'k2' } });
+    assert.deepEqual((await get('one', 'news')).events, []);
+    assert.deepEqual((await get('two', 'news')).events.map((e) => [e.type, e.name]), [['join-request', 'Steve'], ['join-request', 'Zoe']]);
+    assert.deepEqual((await get('two', 'friends')).requests.map((q) => q.name), ['Steve', 'Zoe']);
+    await post('two', 'decide', { id: 'k1', allow: true });
+    await post('two', 'decide', { id: 'k2', allow: false });
+    assert.deepEqual(sent.filter((m) => m.type === 'join-reply').map((m) => [m.to, m.allow]), [['b', true], ['c', false]]);
+    assert.deepEqual((await get('two', 'friends')).guests, ['Steve']);
+    assert.deepEqual((await get('one', 'friends')).guests, []);
+    await post('two', 'status', { where: 'singleplayer', world: 'Castle', lan: true });
+    assert.ok(lan.hosting);
+    await post('two', 'status', { where: 'menu' });
+    assert.equal(lan.hosting, null, 'left the world');
+
+    friends.state.friends = [{ uuid: 'b', name: 'Steve', online: true, hosting: { mc: '1.21.1', loader: 'fabric', world: 'Island' } }];
+    const r = await post('one', 'join', { uuid: 'b' });
+    await lan.onMessage({ type: 'join-reply', from: 'b', data: { id: r.joining.id, allow: false } });
+    const j = await until(async () => { const { joining } = await get('one', 'news'); return joining?.status === 'failed' && joining; });
+    assert.equal(j.error, 'Steve said no.');
+  } finally { lan.stopHosting(); lan.server.close(); lan.server.closeAllConnections(); }
+});

@@ -1,5 +1,15 @@
 package dev.flayniks.nimbus;
 
+import net.minecraft.network.chat.Component;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.client.gui.screens.GenericMessageScreen;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.Field;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.io.ByteArrayInputStream;
@@ -117,7 +127,10 @@ public final class Compat {
 
 	/** Turns a PNG into a texture Minecraft can draw; returns its id. */
 	public static Object makeTexture(byte[] png, String name) throws IOException {
-		NativeImage image = NativeImage.read(new ByteArrayInputStream(png));
+		return register(NativeImage.read(new ByteArrayInputStream(png)), name);
+	}
+
+	private static Object register(NativeImage image, String name) throws IOException {
 		ResourceLocation id = ResourceLocation.tryBuild("nimbus", name);
 		AbstractTexture texture = null;
 		for (Constructor<?> k : DynamicTexture.class.getConstructors()) {
@@ -134,6 +147,42 @@ public final class Compat {
 		if (texture == null) throw new IOException("no way to make a texture");
 		Minecraft.getInstance().getTextureManager().register(id, texture);
 		return id;
+	}
+
+	/** A texture to put pixels on with paintPicture. */
+	public static Object makePicture(int w, int h, String name) throws IOException {
+		return register(new NativeImage(w, h, false), name);
+	}
+
+	public static void paintPicture(Object id, int w, int h, byte[] rgba) throws IOException {
+		if (!(Minecraft.getInstance().getTextureManager().getTexture((ResourceLocation) id) instanceof DynamicTexture texture)) throw new IOException("no such picture");
+		Pixels.fill(texture.getPixels(), w, h, rgba);
+		texture.upload();
+		smooth(texture);
+	}
+
+	private static Field sampler;
+	private static boolean smoothFails;
+
+	/** Drawn at another size it's smoothed, not blocky. Up to 1.21.4 each upload puts it back. */
+	private static void smooth(AbstractTexture texture) {
+		if (smoothFails) return;
+		try {
+			if (sampler == null) {
+				try {
+					texture.setFilter(true, false);
+					return;
+				} catch (NoSuchMethodError e) {
+					// 1.21.11: textures carry a sampler instead
+					for (Field f : AbstractTexture.class.getDeclaredFields()) if (f.getType().getSimpleName().equals("GpuSampler")) sampler = f;
+					sampler.setAccessible(true);
+				}
+			}
+			sampler.set(texture, Pixels.sampler(sampler.getType()));
+		} catch (Throwable t) {
+			smoothFails = true;
+			Net.oops("smooth pictures", t);
+		}
 	}
 
 	public static void releaseTexture(Object id) {
@@ -452,5 +501,64 @@ public final class Compat {
 		} catch (Throwable t) {
 			return -1;
 		}
+	}
+
+	/** Out of the world you're in, as "Save and quit" (or "Disconnect") does it, and to the server at an address. */
+	public static void connect(String address, String name) throws Exception {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.level != null) leave(mc);
+		Screen back = new JoinMultiplayerScreen(new TitleScreen());
+		ServerAddress to = ServerAddress.parseString(address);
+		ServerData data = null;
+		for (Constructor<?> k : ServerData.class.getConstructors()) {
+			Class<?>[] p = k.getParameterTypes();
+			// (name, address, is it on the network at home) up to 1.20.1, then (name, address, what kind of server)
+			if (p.length != 3 || p[0] != String.class || p[1] != String.class) continue;
+			if (p[2] == boolean.class) data = (ServerData) k.newInstance(name, address, false);
+			else for (Object kind : p[2].getEnumConstants()) if (((Enum<?>) kind).name().equals("OTHER")) data = (ServerData) k.newInstance(name, address, kind);
+		}
+		for (Method m : ConnectScreen.class.getMethods()) {
+			Class<?>[] p = m.getParameterTypes();
+			// (screen, game, address, server, quick play), from 1.20.5 also what another server handed over
+			if (!Modifier.isStatic(m.getModifiers()) || p.length < 5 || p[0] != Screen.class || p[1] != Minecraft.class || p[2] != ServerAddress.class || p[3] != ServerData.class) continue;
+			if (p.length == 5) m.invoke(null, back, mc, to, data, false);
+			else m.invoke(null, back, mc, to, data, false, null);
+			return;
+		}
+		throw new NoSuchMethodException("ConnectScreen.startConnecting");
+	}
+
+	private static void leave(Minecraft mc) throws Exception {
+		Component saving = Component.translatable("menu.savingLevel");
+		for (Method m : Minecraft.class.getMethods()) {
+			// 1.21.9
+			if ((m.getName().equals("method_73360") || m.getName().equals("disconnectFromWorld")) && m.getParameterCount() == 1) {
+				m.invoke(mc, saving);
+				return;
+			}
+		}
+		for (Method m : PauseScreen.class.getMethods()) {
+			// 1.21.6
+			if ((m.getName().equals("method_72130") || m.getName().equals("disconnectFromWorld")) && m.getParameterCount() == 2) {
+				m.invoke(null, mc, saving);
+				return;
+			}
+		}
+		mc.level.disconnect();
+		Screen wait;
+		try {
+			wait = new GenericMessageScreen(saving);
+		} catch (LinkageError e) {
+			wait = new TitleScreen();
+		}
+		for (Method m : Minecraft.class.getMethods()) {
+			Class<?>[] p = m.getParameterTypes();
+			if (!m.getName().equals("method_18096") && !m.getName().equals("disconnect") || p.length == 0 || p[0] != Screen.class) continue;
+			if (p.length == 1) m.invoke(mc, wait);
+			else if (p.length == 2 && p[1] == boolean.class) m.invoke(mc, wait, false);
+			else continue;
+			return;
+		}
+		throw new NoSuchMethodException("Minecraft.disconnect");
 	}
 }

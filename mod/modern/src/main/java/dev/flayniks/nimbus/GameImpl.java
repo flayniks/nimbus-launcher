@@ -157,6 +157,16 @@ public final class GameImpl extends Game {
 	}
 
 	@Override
+	public Object makePicture(int w, int h, String name) throws IOException {
+		return Compat.makePicture(w, h, name);
+	}
+
+	@Override
+	public void paintPicture(Object id, int w, int h, byte[] rgba) throws IOException {
+		Compat.paintPicture(id, w, h, rgba);
+	}
+
+	@Override
 	public void pickPng(Consumer<String> done) {
 		Compat.pickPng(done);
 	}
@@ -458,6 +468,11 @@ public final class GameImpl extends Game {
 	@Override
 	public int publishLan() {
 		return Compat.publishLan();
+	}
+
+	@Override
+	public void connect(String address, String name) throws Exception {
+		Compat.connect(address, name);
 	}
 
 	// ------------------------------------------------------------------ the game's own options

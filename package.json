@@ -1,7 +1,7 @@
 {
   "name": "nimbus-launcher",
   "productName": "Nimbus Launcher",
-  "version": "2.6.1",
+  "version": "2.7.0-beta",
   "description": "A fast Minecraft: Java Edition launcher with Modrinth mods, modpacks, shaders and resource packs, every loader, every version, and a one-click FPS boost.",
   "main": "main.js",
   "license": "MIT",
@@ -50,6 +50,7 @@
       "splash-preload.js",
       "net-preload.js",
       "clip-preload.js",
+      "movie-preload.js",
       "!node_modules/three/**",
       "!node_modules/@types/**",
       "!node_modules/skinview-utils/**",

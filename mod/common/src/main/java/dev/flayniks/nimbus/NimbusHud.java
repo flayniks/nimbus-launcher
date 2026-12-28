@@ -426,6 +426,7 @@ public final class NimbusHud {
 			tick();
 			NimbusLan.tick();
 			GameStatus.frame();
+			Clips.tick();
 		} catch (Throwable ignored) {
 			// never let a helper break the HUD
 		}
@@ -448,6 +449,18 @@ public final class NimbusHud {
 			} catch (Throwable ignored) {
 				// the question box is extra
 			}
+		}
+	}
+
+	/** Called over every menu each frame: what goes on while the HUD isn't drawn, and Nimbus' questions and notices. */
+	public static void overMenu(Canvas c) {
+		try {
+			NimbusLan.tick();
+			GameStatus.frame();
+			Clips.tick();
+			NimbusLan.draw(c);
+		} catch (Throwable ignored) {
+			// the menu does without
 		}
 	}
 
@@ -507,7 +520,6 @@ public final class NimbusHud {
 
 		Tweaks.frame();
 		if (world != null && NimbusConfig.on("hud.ping", false)) Ping.tick();
-		if (playing) Clips.tick();
 	}
 
 	private static boolean mouse(int button) {
@@ -586,5 +598,15 @@ public final class NimbusHud {
 	/** Opens it at Skins & Capes. */
 	public static void openSkins(Object parent) {
 		Win.open(parent, Win.Tab.SKINS);
+	}
+
+	/** Friends and their worlds. */
+	public static void openLan(Object parent) {
+		Win.open(parent, Win.Tab.LAN);
+	}
+
+	/** Your screenshots and clips. */
+	public static void openGallery(Object parent) {
+		Win.open(parent, Win.Tab.GALLERY);
 	}
 }

@@ -48,7 +48,7 @@ export function render(page, params = {}) {
     connecting: (j) => `${j.name} said yes! Connecting to their computer…`,
     starting: (j) => `Starting Minecraft ${j.mc} and joining “${j.world || 'their world'}”…`,
     playing: (j) => `You're in ${j.name}'s world. Have fun!`,
-    ready: (j) => j.note || `Connected to ${j.name}.`,
+    ready: (j) => j.note || `Connected! Your Minecraft is going to ${j.name}'s world…`,
     failed: (j) => j.error || 'That didn’t work.',
     cancelled: () => 'Cancelled.',
   };
@@ -56,7 +56,7 @@ export function render(page, params = {}) {
     const l = store.lan || {};
     clear(lanBar);
     const j = l.joining;
-    if (j && j.status !== 'cancelled') {
+    if (j && !['cancelled', 'done'].includes(j.status)) {
       const busy = ['asking', 'connecting', 'starting'].includes(j.status);
       lanBar.append(h(`div.lan-card.${j.status}`, head(j.to, 36),
         h('div.fr-txt', h('b', j.status === 'failed' ? `Couldn't join ${j.name}` : `Joining ${j.name}`), h('span', (JOIN_TEXT[j.status] || (() => j.status))(j))),
@@ -65,7 +65,7 @@ export function render(page, params = {}) {
     }
     if (l.hosting) {
       lanBar.append(h('div.lan-card.hosting', icon('globe'),
-        h('div.fr-txt', h('b', `“${l.hosting.world}” is on Nimbus LAN`), h('span', l.requests?.length ? 'Someone wants to join. You can answer here or press Y / N in game.' : 'Friends can ask to join from their launcher.'))));
+        h('div.fr-txt', h('b', `“${l.hosting.world}” is on Nimbus LAN`), h('span', l.requests?.length ? 'Someone wants to join. You can answer here or press Y / N in game.' : 'Friends can ask to join from their game or their launcher.'))));
       for (const r of l.requests || []) {
         lanBar.append(h('div.lan-card.ask', head(r.uuid, 36), h('div.fr-txt', h('b', `${r.name} wants to join your world`), h('span', 'They join as soon as you say yes.')),
           h('button.btn.sm.primary', { icon: 'check', onclick: () => api.lan.decide(r.id, true).catch((e) => fail('Could not answer', e)) }, 'Let them in'),

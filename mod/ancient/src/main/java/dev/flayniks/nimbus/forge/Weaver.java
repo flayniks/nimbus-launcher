@@ -76,6 +76,9 @@ public final class Weaver implements IClassTransformer {
 
 	static {
 		hook("net.minecraft.client.Minecraft", At.END, null, "tick", "()V", "func_71407_l");
+		// each key press as the game takes it from the list: a quick tap can be over before the next frame looks
+		hook("net.minecraft.client.Minecraft", At.AFTER, "next", "key", "()V");
+		hook("net.minecraft.client.gui.GuiScreen", At.AFTER, "next", "key", "()V");
 		hook("net.minecraft.client.renderer.EntityRenderer", At.AFTER, "func_175180_a", "hud", "()V");
 		hook("net.minecraft.client.renderer.EntityRenderer", At.AFTER, "func_73830_a", "hud", "()V");
 		hook("net.minecraft.client.Minecraft", At.START, null, "mojang", "()Z", "func_71357_I", "func_180510_a");

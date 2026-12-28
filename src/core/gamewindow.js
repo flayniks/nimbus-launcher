@@ -39,6 +39,17 @@ function windowsScript(pid, rounds) {
   ].join('\n');
 }
 
+/** Linux: Minecraft before 1.13 doesn't write on its window whose it is. Only windows with the game's own title that say nothing about it. */
+async function unclaimed() {
+  const found = await run('xdotool', ['search', '--onlyvisible', '--name', '^Minecraft'], 5000).catch(() => '');
+  const mine = [];
+  for (const w of found.split('\n').filter(Boolean)) {
+    const claimed = await run('xdotool', ['getwindowpid', w], 5000).then((o) => Number(o) > 0, () => false);
+    if (!claimed && gameTitle((await run('xdotool', ['getwindowname', w], 5000).catch(() => '')).trim())) mine.push(Number(w));
+  }
+  return mine;
+}
+
 /**
  * The numbers of the windows a process has open: [] when it has none (yet), null when this
  * computer has no way to tell.
@@ -61,7 +72,8 @@ async function windowsOf(pid, { platform = process.platform, rounds = 20 } = {})
       const out = await run('xdotool', ['search', '--onlyvisible', '--pid', String(pid)], 5000);
       return out.split('\n').filter(Boolean).map(Number);
     } catch (err) {
-      return err.code === 'ENOENT' ? null : []; // xdotool gives an error when it finds nothing
+      if (err.code === 'ENOENT') return null;
+      return unclaimed(); // xdotool gives an error when it finds nothing
     }
   }
   return null;

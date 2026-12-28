@@ -100,9 +100,26 @@ public final class Compat {
 		ByteBuffer px = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder());
 		for (int c : argb) px.put((byte) (c >> 16)).put((byte) (c >> 8)).put((byte) c).put((byte) (c >>> 24));
 		px.flip();
+		return upload(0, w, h, px, smooth);
+	}
+
+	private static ByteBuffer sheet;
+
+	/** Puts pixels (red, green, blue, alpha) on a texture, or on a new one for 0. */
+	public static int paint(int id, int w, int h, byte[] rgba) {
+		int size = w * h * 4;
+		// one to use again and again: these are only cleared away with the garbage
+		if (sheet == null || sheet.capacity() < size) sheet = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder());
+		sheet.clear();
+		sheet.put(rgba, 0, size);
+		sheet.flip();
+		return upload(id, w, h, sheet, true);
+	}
+
+	private static int upload(int to, int w, int h, ByteBuffer px, boolean smooth) {
 		GL11.glPushAttrib(GL11.GL_TEXTURE_BIT);
 		GL11.glPushClientAttrib(GL11.GL_CLIENT_PIXEL_STORE_BIT);
-		int id = GL11.glGenTextures();
+		int id = to == 0 ? GL11.glGenTextures() : to;
 		GL11.glBindTexture(GL11.GL_TEXTURE_2D, id);
 		GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 4);
 		GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, 0);
@@ -113,7 +130,8 @@ public final class Compat {
 		GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, filter);
 		GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
 		GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
-		GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, w, h, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, px);
+		if (to == 0) GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, w, h, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, px);
+		else GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, w, h, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, px);
 		GL11.glPopClientAttrib();
 		GL11.glPopAttrib();
 		return id;

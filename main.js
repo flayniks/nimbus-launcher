@@ -19,9 +19,8 @@ let discord = null;
 let cosmetics = null;
 let servers = null;
 let gallery = null;
+let gameMedia = null;
 
-// screenshots, their thumbnails and replay clips reach the page through nimbus-media://
-protocol.registerSchemesAsPrivileged([{ scheme: 'nimbus-media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 const { Presence } = require('./src/core/presence');
 const { readJson, writeJson } = require('./src/core/util');
 const { Friends } = require('./src/core/friends');
@@ -32,8 +31,12 @@ const { services } = require('./src/core/services');
 const { Servers, ping: serverPing, parseAddress } = require('./src/core/servers');
 const serverDir = require('./src/core/serverdir');
 const { Gallery } = require('./src/core/gallery');
+const { GameMedia, MEDIA_SCHEME } = require('./src/core/gamemedia');
 const { Clips } = require('./src/core/clips');
 const { familyFor } = require('./src/core/builtin');
+
+// screenshots, their thumbnails and replay clips reach the page through nimbus-media://
+protocol.registerSchemesAsPrivileged([MEDIA_SCHEME]);
 
 // a separate data folder (tests, or a second profile) is a separate launcher with its own lock
 if (process.env.NIMBUS_DATA_DIR) app.setPath('userData', path.join(process.env.NIMBUS_DATA_DIR, '.electron'));
@@ -234,9 +237,12 @@ class LaunchSplash {
  */
 const updates = { state: 'idle', version: null, percent: 0, message: null };
 
+/** "2.7.0-beta" the way people read it: "2.7.0 BETA". */
+const shownVersion = (v) => String(v).replace(/-beta(?:\.(\d+))?$/, (_, n) => ` BETA${n ? ` ${n}` : ''}`);
+
 function setUpdate(patch) {
   Object.assign(updates, patch);
-  send('update:state', { ...updates, current: app.getVersion() });
+  send('update:state', { ...updates, current: shownVersion(app.getVersion()) });
 }
 
 function setupUpdater() {
@@ -248,10 +254,10 @@ function setupUpdater() {
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.on('checking-for-update', () => setUpdate({ state: 'checking', message: null }));
-  autoUpdater.on('update-available', (info) => setUpdate({ state: 'downloading', version: info.version, percent: 0 }));
+  autoUpdater.on('update-available', (info) => setUpdate({ state: 'downloading', version: shownVersion(info.version), percent: 0 }));
   autoUpdater.on('update-not-available', () => setUpdate({ state: 'current', version: null }));
   autoUpdater.on('download-progress', (p) => setUpdate({ state: 'downloading', percent: p.percent }));
-  autoUpdater.on('update-downloaded', (info) => setUpdate({ state: 'ready', version: info.version, percent: 100 }));
+  autoUpdater.on('update-downloaded', (info) => setUpdate({ state: 'ready', version: shownVersion(info.version), percent: 100 }));
   autoUpdater.on('error', (err) => setUpdate({ state: 'error', message: String(err?.message || err).split('\n')[0] }));
   setInterval(() => checkForUpdates(), UPDATE_EVERY);
   return autoUpdater;
@@ -329,43 +335,18 @@ async function launchGame(id, { joinServer = null } = {}) {
   return result;
 }
 
-const MEDIA_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.mp4': 'video/mp4', '.webm': 'video/webm' };
+async function copyPicture(file) {
+  const img = nativeImage.createFromPath(file);
+  if (img.isEmpty()) throw new Error('Could not read that picture.');
+  // Electron 44's clipboard is the async, web-style one
+  await clipboard.write([new ClipboardItem({ 'image/png': new Blob([img.toPNG()], { type: 'image/png' }) })]);
+}
 
-/** Serves a gallery file, with byte ranges so clips can be scrubbed through. */
-async function mediaResponse(req) {
-  const { Readable } = require('stream');
-  const u = new URL(req.url);
-  const [kind, ...parts] = u.pathname.split('/').filter(Boolean);
-  const file = gallery?.resolve(kind, parts);
-  if (!file) return new Response('Not found', { status: 404 });
-  let st;
-  try { st = await fsp.stat(file); } catch { return new Response('Not found', { status: 404 }); }
-  if (kind === 'thumb') {
-    // small copies of screenshots, made once and kept in the cache
-    const key = require('crypto').createHash('sha1').update(`${file}:${st.mtimeMs}`).digest('hex');
-    const cached = path.join(launcher.paths.cache, 'thumbs', `${key}.jpg`);
-    let buf = await fsp.readFile(cached).catch(() => null);
-    if (!buf) {
-      const img = nativeImage.createFromPath(file);
-      if (img.isEmpty()) return new Response('Not an image', { status: 415 });
-      buf = img.resize({ width: Math.min(480, img.getSize().width), quality: 'good' }).toJPEG(82);
-      await fsp.mkdir(path.dirname(cached), { recursive: true });
-      await fsp.writeFile(cached, buf).catch(() => {});
-    }
-    return new Response(buf, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'max-age=3600' } });
+/** Into the recycle bin, a clip together with its picture. */
+async function trash(file) {
+  for (const f of gallery.related(file)) {
+    if (fs.existsSync(f)) await shell.trashItem(f).catch(() => fsp.rm(f, { force: true }));
   }
-  const type = MEDIA_TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream';
-  const range = /bytes=(\d*)-(\d*)/.exec(req.headers.get('range') || '');
-  if (range && st.size) {
-    const start = range[1] ? Number(range[1]) : Math.max(0, st.size - Number(range[2] || 0));
-    const end = range[1] && range[2] ? Math.min(Number(range[2]), st.size - 1) : st.size - 1;
-    if (start > end || start >= st.size) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${st.size}` } });
-    return new Response(Readable.toWeb(fs.createReadStream(file, { start, end })), {
-      status: 206,
-      headers: { 'content-type': type, 'content-length': String(end - start + 1), 'content-range': `bytes ${start}-${end}/${st.size}`, 'accept-ranges': 'bytes' },
-    });
-  }
-  return new Response(Readable.toWeb(fs.createReadStream(file)), { headers: { 'content-type': type, 'content-length': String(st.size), 'accept-ranges': 'bytes' } });
 }
 
 /** A screenshot made small enough for chat: a JPEG at most 1600 px across and about 900 KB. */
@@ -485,7 +466,7 @@ async function gpuInfo() {
 }
 
 function registerIpc() {
-  handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, dataDir: launcher.paths.root }));
+  handle('app:info', () => ({ version: shownVersion(app.getVersion()), platform: process.platform, dataDir: launcher.paths.root }));
   handle('win:minimize', () => win?.minimize());
   handle('win:maximize', () => (win?.isMaximized() ? win.unmaximize() : win?.maximize()));
   handle('win:close', () => win?.close());
@@ -602,18 +583,9 @@ function registerIpc() {
     if (typeof file !== 'string' || !gallery.owns(file)) throw new Error('That is not in the gallery.');
     return file;
   };
-  handle('gallery:copy', async (file) => {
-    const img = nativeImage.createFromPath(galleryFile(file));
-    if (img.isEmpty()) throw new Error('Could not read that picture.');
-    // Electron 44's clipboard is the async, web-style one
-    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([img.toPNG()], { type: 'image/png' }) })]);
-  });
+  handle('gallery:copy', (file) => copyPicture(galleryFile(file)));
   handle('gallery:reveal', (file) => shell.showItemInFolder(galleryFile(file)));
-  handle('gallery:remove', async (file) => {
-    for (const f of gallery.related(galleryFile(file))) {
-      if (fs.existsSync(f)) await shell.trashItem(f).catch(() => fsp.rm(f, { force: true }));
-    }
-  });
+  handle('gallery:remove', (file) => trash(galleryFile(file)));
   handle('gallery:background', (file) => useBackground(galleryFile(file)));
   handle('gallery:openFolder', async (kind) => {
     const dir = kind === 'clips' ? gallery.clipsDir : launcher.paths.instances;
@@ -838,13 +810,13 @@ function registerIpc() {
   handle('lan:cancel', () => lan.cancelJoin());
   handle('lan:decide', (id, allow) => lan.decide(String(id), Boolean(allow)));
 
-  handle('update:state', () => ({ ...updates, current: app.getVersion() }));
+  handle('update:state', () => ({ ...updates, current: shownVersion(app.getVersion()) }));
   handle('update:check', async () => {
     if (!updater) throw new Error(updates.message || 'Updates are not available here.');
-    if (updates.state === 'downloading' || updates.state === 'ready') return { ...updates, current: app.getVersion() };
+    if (updates.state === 'downloading' || updates.state === 'ready') return { ...updates, current: shownVersion(app.getVersion()) };
     lastUpdateCheck = Date.now();
     await updater.checkForUpdates();
-    return { ...updates, current: app.getVersion() };
+    return { ...updates, current: shownVersion(app.getVersion()) };
   });
   handle('update:install', () => {
     if (!updater || updates.state !== 'ready') throw new Error('No update is ready yet.');
@@ -897,7 +869,19 @@ app.whenReady().then(async () => {
   setTimeout(() => checkAllUpdates(), 25_000).unref?.();
   setInterval(() => checkAllUpdates(), 6 * 3600_000).unref?.();
   gallery = new Gallery(launcher, clipsFolder(root), path.join(root, 'clips'));
-  protocol.handle('nimbus-media', (req) => mediaResponse(req).catch(() => new Response('Error', { status: 500 })));
+  // the same gallery inside the game, over the bridge
+  gameMedia = new GameMedia({
+    gallery,
+    electron: { BrowserWindow, ipcMain, nativeImage },
+    cache: launcher.paths.cache,
+    act: {
+      remove: async (file) => { await trash(file); send('gallery:changed'); },
+      show: (file) => shell.showItemInFolder(file),
+      copy: copyPicture,
+    },
+  });
+  Object.assign(lan.actions, gameMedia.actions());
+  protocol.handle('nimbus-media', (req) => gameMedia.respond(req).catch(() => new Response('Error', { status: 500 })));
   cosmetics = new Cosmetics({ launcher, friends });
   cosmetics.on('state', (st) => send('cosmetics:state', st));
   cosmetics.on('coins', (events) => send('cosmetics:coins', events));

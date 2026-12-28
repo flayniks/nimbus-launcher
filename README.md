@@ -13,7 +13,7 @@ A fast, good-looking launcher for **Minecraft: Java Edition** with licensed (Mic
 - **Nimbus Menu in game.** Press *Nimbus Menu* in the pause menu or title screen (or Right Shift) for 18 HUD boxes you can drag and resize (FPS, coordinates, keystrokes, CPS, ping and more), up to 20 texts of your own on the screen (any colour, even rainbow), zoom, fullbright, one-click FPS presets and 20+ other options.
 - **Make it yours.** Landscapes on Home that follow the time of day and the season (or pick one), a block icon for every instance, seven themes, accent colours (or your own two), animated backgrounds or any picture, card styles, corners, UI size and sidebar labels. Every animation, in the launcher, the launch splash and the game, has its own switch.
 - **Friends & chat.** Add friends by their Minecraft name, see who's online and what they're playing, chat in the launcher and send them your screenshots. Messages wait for friends who are offline.
-- **Nimbus LAN.** Open your singleplayer world with the *Nimbus LAN* button in the pause menu. Friends see "Hosting" and press *Join*. You get "NICK wants to join your world" in game, press **Y**, and they're in: their launcher starts the right Minecraft and connects straight to your world. No port forwarding, no server.
+- **Nimbus LAN.** Open your singleplayer world with the *Nimbus LAN* button in the pause menu. Friends see "Hosting" and press *Join*, in their game's own Nimbus menu or in the launcher. You get "NICK wants to join your world" in game, press **Y**, and they're in: their Minecraft goes straight to your world. No port forwarding, no server.
 - **Player counter.** The top of the window shows how many people have Nimbus open, how many are playing, and how many have installed it. It is anonymous and can be turned off.
 - **FPS Boost.** One click tunes an instance for more, steadier frames (details below).
 - **Right Java, automatically.** Nimbus downloads Mojang's own Java runtime for each version (8, 16, 17, 21 or 25), so you never install Java yourself.
@@ -21,7 +21,7 @@ A fast, good-looking launcher for **Minecraft: Java Edition** with licensed (Mic
 - **Skins & capes.** Search thousands of skins or copy any player's skin by name, try them on a 3D player, keep a wardrobe and switch capes, right in the launcher. In modded games you can do all of it from the title screen or the pause menu too.
 - **Updates itself.** Every time it opens, Nimbus checks for a new version, downloads it and restarts into it (it waits while you play or download, and *Later* keeps it for the next close). Settings has a *Check now* button too.
 - **Servers.** Search servers by name, game mode or address; your favourites, the ones in your games' server lists and popular ones, all pinged live with their message, players and ping. *Play* starts the right instance and joins.
-- **Gallery and replay clips.** Every instance's screenshots in one place, to copy, use as your background or delete. Turn on *Replay clips* and **F8** in game saves the last 15–60 seconds as a video.
+- **Gallery and replay clips.** Every instance's screenshots in one place, to copy, use as your background or delete. Turn on *Replay clips* and **F8** in game saves the last 15–60 seconds as a video. Look at all of it, and play the clips, without leaving the game.
 - **Crash doctor.** When a game crashes (or a mod loader refuses to start), Nimbus says why in plain words and offers the fix: install the missing mod, turn off the broken one, give Java more memory…
 - **One-click mod updates.** Home shows which instances have updates; *Update all* does them in one go.
 - **Import instances** from CurseForge, Prism Launcher, MultiMC, ATLauncher and the Modrinth App, with their mods, worlds and settings.
@@ -154,9 +154,9 @@ The *Friends* page (people icon in the sidebar) signs in with the Microsoft acco
 - **Chat** in the launcher. A message you're not looking at pops up with a *Reply* button. History is kept for each friend.
 - **Send screenshots.** The picture button in a chat picks one of your screenshots, and *Send to a friend* in the Gallery sends the one you're looking at, with a message if you like. Your friend sees it in the chat, can open it big, copy it or save it. The launcher makes it a JPEG of at most 1600 px before it goes; only the two of you can fetch it, it goes when the chat history gets trimmed, and each person can send 60 a day.
 - **Nimbus LAN**, in modded games:
-  1. In your world, open the pause menu and press **Nimbus LAN**. Your friends' launchers now show *Hosting "World"* and a **Join** button.
+  1. In your world, open the pause menu, press **Nimbus LAN** and then **Open to friends**. Your friends now see *Hosting "World"* and a **Join** button, on the same page in their game (from the title screen too) and on the launcher's Friends page.
   2. When a friend presses Join, you get **"NICK wants to join your world"** at the top of the screen, with 90 seconds to press **Y** (let them in) or **N** (no).
-  3. On a yes, the two launchers connect directly (WebRTC). Your friend's launcher starts a Minecraft on the same version (it makes one if they don't have it) and joins your world. Only the handshake goes through the friends service; the game traffic flows straight between the two computers.
+  3. On a yes, the two launchers connect directly (WebRTC). Your friend's Minecraft leaves where it is and joins your world by itself. If they asked from the launcher with no game open on your version, the launcher starts one (it makes one if they don't have it). Only the handshake goes through the friends service; the game traffic flows straight between the two computers.
 
 A few networks (some mobile and school or office networks) block direct connections between computers. Nimbus then says it couldn't reach your friend's computer.
 
@@ -214,7 +214,9 @@ Map search needs a CurseForge API key on the Nimbus service ([`website/`](websit
 
 **Gallery** shows the screenshots from every instance, newest first. Click one to see it big, then send it to a friend, copy it (to paste into Discord, say), use it as the launcher background, show it in its folder or send it to the recycle bin.
 
-**Replay clips** (*Settings → General → Replay clips*) keep recording the last 15, 30 or 60 seconds of your game while you play. Press **F8** in game and they're saved as an MP4 in *Gallery → Clips*; Nimbus Core says "Clip saved" in the corner. Nothing is written to disk until you press F8. Clips are 720p at 30 fps or 1080p at 60 fps, encoded on the graphics card where it can (H.264, or VP9 as a fallback), and on Windows they can record the game's sound. Clips are kept in *Videos/Nimbus Clips* (or the launcher's own `clips` folder when Windows won't let it write there).
+**In the game** it's in the pause menu, the title screen and *Nimbus Menu → Gallery*: the same screenshots and clips, big when you click one. The arrow keys go to the next one; you can copy it, show it in its folder or delete it (click twice). Clips play right there with sound, a bar to drag, pause (Space) and volume.
+
+**Replay clips** (*Settings → General → Replay clips*) keep recording the last 15, 30 or 60 seconds of your game while you play. Press **F8** in game, with a menu or the chat open too, and they're saved as an MP4 in *Gallery → Clips*; Nimbus Core says "Clip saved" at the top. Nothing is written to disk until you press F8. Clips are 720p at 30 fps or 1080p at 60 fps, encoded on the graphics card where it can (H.264, or VP9 as a fallback), and on Windows they can record the game's sound. Clips are kept in *Videos/Nimbus Clips* (or the launcher's own `clips` folder when Windows won't let it write there).
 
 The recorder follows the window of the game it started, found by its process, so nothing else on your screen can end up in a clip. It goes on when you minimise, resize or go full screen, starts again if the graphics driver stumbles, and F8 waits for it rather than giving up. Closing the launcher's window while you play doesn't stop it; it ends with the game.
 
@@ -313,6 +315,7 @@ src/core/                    everything that is not UI (plain Node, testable wit
   serverdir.js               server search: the built-in list, Minehut, typed addresses
   worlds.js                  an instance's worlds, and unpacking maps into them
   gallery.js                 screenshots and replay clips (served over nimbus-media://)
+  gamemedia.js               the same for the game: pictures and playing clips as plain pixels
   crashdoctor.js             reads crash reports and logs, suggests fixes
   importer.js                instances from CurseForge, Prism, MultiMC, ATLauncher, Modrinth App
 src/renderer/                the UI: vanilla JS modules, no framework (splash.html is the launch splash)
@@ -338,6 +341,8 @@ With `test/smoke.js`, which installs an instance for real and starts the game un
 - modpack: Fabulously Optimized (`node test/smoke.js modpack fabulously-optimized`)
 
 Every one of them started, loaded its mod loader and got as far as creating the game window. The 1.8.9, 1.12.2 and 26.x runs failed at that last step, because the headless test machine's virtual display cannot give them the display modes or OpenGL context they ask for. The rest rendered. The UI flows were exercised in the real Electron app: create an instance, browse, add a mod with its dependencies, apply the FPS Boost, launch with the live console, then stop.
+
+In 2.7.0 BETA, joining a friend's world from the game's own Nimbus LAN page was run with two real launchers (Alex and Steve, on a local copy of the friends service) and the real game: Alex was on a server, asked from the menu, Steve's side said yes, and Alex's game left the server and went through the tunnel into the world Steve hosted. The same runs looked through the gallery, opened a screenshot, pressed F8 in the pause menu and played that clip in the game. Done on Fabric 1.21.1, 1.21.8 and 26.4.1, NeoForge 1.21.11, and Forge 1.6.4, 1.7.10 (without the clip), 1.12.2, 1.13.2, 1.16.5 and 1.20.1. **Still to be tried in the real game:** hosting from the new page, joining from singleplayer and from the title screen, and the other versions. The launcher's half of hosting has unit tests.
 
 In 2.6.1, replay clips were tested with a stand-in game in its own process (`electron test/clips/run.js`) while other windows called *Minecraft…* were open: a window that opens late or has its own title, resizing, minimising, a replaced window, a crashed recorder, a folder that can't be written to, the launcher closed while playing, and the game closing right after F8. The same script runs on Windows before every release is published.
 
