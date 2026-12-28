@@ -2,7 +2,8 @@
 // The gallery: every instance's screenshots in one list, and the replay clips Nimbus saved.
 // Files are served to the launcher's page through the nimbus-media:// protocol (main.js), which
 // only ever reads from these folders.
-const fsp = require('fs').promises;
+const fs = require('fs');
+const fsp = fs.promises;
 const path = require('path');
 
 const IMAGE = /\.(png|jpe?g)$/i;
@@ -27,10 +28,17 @@ class Gallery {
   /**
    * @param {object} launcher the Launcher (paths, instances)
    * @param {string} clipsDir where replay clips are saved
+   * @param {string} [spareDir] where they go when that folder can't be written to
    */
-  constructor(launcher, clipsDir) {
+  constructor(launcher, clipsDir, spareDir = clipsDir) {
     this.launcher = launcher;
     this.clipsDir = clipsDir;
+    this.clipDirs = [...new Set([clipsDir, spareDir].map((d) => path.resolve(d)))];
+  }
+
+  clipFile(name) {
+    const all = this.clipDirs.map((d) => path.join(d, name));
+    return all.find((f) => fs.existsSync(f)) || all[0];
   }
 
   shotsDir(instanceId) {
@@ -52,10 +60,9 @@ class Gallery {
   }
 
   async clips() {
-    const all = await filesIn(this.clipsDir, VIDEO);
+    const all = (await Promise.all(this.clipDirs.map(async (dir) => (await filesIn(dir, VIDEO)).map((f) => ({ ...f, path: path.join(dir, f.name) }))))).flat();
     return all.map((f) => ({
       ...f,
-      path: path.join(this.clipsDir, f.name),
       url: `nimbus-media://media/clip/${encodeURIComponent(f.name)}`,
       poster: `nimbus-media://media/poster/${encodeURIComponent(f.name)}`,
       ...parseClipName(f.name),
@@ -70,8 +77,8 @@ class Gallery {
     const clean = parts.map((p) => decodeURIComponent(p));
     if (!clean.every((p) => SAFE_NAME.test(p) && p !== '..' && p !== '.')) return null;
     if ((kind === 'shot' || kind === 'thumb') && clean.length === 2 && IMAGE.test(clean[1])) return path.join(this.shotsDir(clean[0]), clean[1]);
-    if (kind === 'clip' && clean.length === 1 && VIDEO.test(clean[0])) return path.join(this.clipsDir, clean[0]);
-    if (kind === 'poster' && clean.length === 1 && VIDEO.test(clean[0])) return path.join(this.clipsDir, clean[0].replace(VIDEO, '.jpg'));
+    if (kind === 'clip' && clean.length === 1 && VIDEO.test(clean[0])) return this.clipFile(clean[0]);
+    if (kind === 'poster' && clean.length === 1 && VIDEO.test(clean[0])) return this.clipFile(clean[0]).replace(VIDEO, '.jpg');
     return null;
   }
 
@@ -82,7 +89,7 @@ class Gallery {
       const inst = path.resolve(this.launcher.paths.instances);
       return abs.startsWith(inst + path.sep);
     }
-    if (VIDEO.test(abs)) return path.dirname(abs) === path.resolve(this.clipsDir);
+    if (VIDEO.test(abs)) return this.clipDirs.includes(path.dirname(abs));
     return false;
   }
 
@@ -94,7 +101,7 @@ class Gallery {
 
 /** "Nimbus clip 2026-09-28 18-04-11 (Survival).mp4" -> {label, instance}. */
 function parseClipName(name) {
-  const m = name.match(/^Nimbus clip (\d{4}-\d\d-\d\d) (\d\d)-(\d\d)-(\d\d)(?: \((.+)\))?\.\w+$/);
+  const m = name.match(/^Nimbus clip (\d{4}-\d\d-\d\d) (\d\d)-(\d\d)-(\d\d)(?: \((.+)\))?(?: \d+)?\.\w+$/);
   if (!m) return { label: name.replace(VIDEO, ''), instance: null };
   return { label: `${m[1]} ${m[2]}:${m[3]}:${m[4]}`, instance: m[5] || null };
 }

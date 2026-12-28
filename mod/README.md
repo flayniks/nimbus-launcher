@@ -53,7 +53,7 @@ Vanilla only updates your latency in the tab list every 30 seconds, and many ser
 
 ## Replay clips
 
-The launcher records the game window itself (a hidden window with WebCodecs), so the mod only has to ask. `Clips.tick` watches F8 every frame (from the HUD, only with no screen open) and posts `/clip` to the launcher's bridge; the answer shows in the corner as "Clip saved (30 s), find it in the launcher's Gallery", or why it couldn't. *F8 saves a replay clip* in *Utilities* turns the key off (`clips.key`).
+The launcher records the game window itself (`src/core/clips.js` and a hidden window with WebCodecs, `src/renderer/js/clip.js`), so the mod only has to ask. It knows the window by the game's process (`src/core/gamewindow.js`), never by a title alone. `electron test/clips/run.js` records a stand-in game among other windows called Minecraft; the release does that on Windows before anything is published. `Clips.tick` watches F8 every frame (from the HUD, only with no screen open) and posts `/clip` to the launcher's bridge; the answer shows in the corner as "Clip saved (30 s), find it in the launcher's Gallery", or why it couldn't. *F8 saves a replay clip* in *Utilities* turns the key off (`clips.key`).
 
 ## Nimbus LAN
 

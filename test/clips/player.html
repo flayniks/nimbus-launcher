@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<body>
+<script>
+// Plays a clip's pictures and sound back: how long, how big, what colours, how loud.
+async function look(url) {
+  const v = document.createElement('video');
+  v.muted = true;
+  v.src = url;
+  await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error(`the clip doesn't play: ${v.error?.message}`)); });
+  const c = new OffscreenCanvas(v.videoWidth, v.videoHeight);
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  const colours = [];
+  for (const at of [0.02, 0.25, 0.5, 0.75, 0.97]) {
+    v.currentTime = v.duration * at;
+    await new Promise((r) => { v.onseeked = r; });
+    ctx.drawImage(v, 0, 0);
+    colours.push([...ctx.getImageData(c.width >> 1, c.height >> 1, 1, 1).data].slice(0, 3));
+  }
+  let loud = 0;
+  try {
+    const ac = new OfflineAudioContext(2, 48000, 48000);
+    const buf = await ac.decodeAudioData(await (await fetch(url)).arrayBuffer());
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i += 97) loud = Math.max(loud, Math.abs(d[i]));
+  } catch { /* no sound */ }
+  return { duration: v.duration, width: v.videoWidth, height: v.videoHeight, colours, loud };
+}
+</script>

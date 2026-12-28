@@ -56,6 +56,10 @@ jobs:
 
       - run: npm ci
       - run: npm test
+      # records a stand-in game on a real Windows desktop, with other "Minecraft" windows open
+      - name: Replay clips
+        timeout-minutes: 6
+        run: npx electron test/clips/run.js
       - run: npx electron-builder --win --publish never
 
       - name: Read version

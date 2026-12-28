@@ -214,7 +214,9 @@ Map search needs a CurseForge API key on the Nimbus service ([`website/`](websit
 
 **Gallery** shows the screenshots from every instance, newest first. Click one to see it big, then send it to a friend, copy it (to paste into Discord, say), use it as the launcher background, show it in its folder or send it to the recycle bin.
 
-**Replay clips** (*Settings → General → Replay clips*, off by default) keep recording the last 15, 30 or 60 seconds of your game while you play. Press **F8** in game and they're saved as an MP4 in *Gallery → Clips*; Nimbus Core says "Clip saved" in the corner. Nothing is written to disk until you press F8. Clips are 720p at 30 fps or 1080p at 60 fps, encoded on the graphics card where it can (H.264, or VP9 as a fallback), and on Windows they can record the game's sound. Clips are kept in *Videos/Nimbus Clips*.
+**Replay clips** (*Settings → General → Replay clips*) keep recording the last 15, 30 or 60 seconds of your game while you play. Press **F8** in game and they're saved as an MP4 in *Gallery → Clips*; Nimbus Core says "Clip saved" in the corner. Nothing is written to disk until you press F8. Clips are 720p at 30 fps or 1080p at 60 fps, encoded on the graphics card where it can (H.264, or VP9 as a fallback), and on Windows they can record the game's sound. Clips are kept in *Videos/Nimbus Clips* (or the launcher's own `clips` folder when Windows won't let it write there).
+
+The recorder follows the window of the game it started, found by its process, so nothing else on your screen can end up in a clip. It goes on when you minimise, resize or go full screen, starts again if the graphics driver stumbles, and F8 waits for it rather than giving up. Closing the launcher's window while you play doesn't stop it; it ends with the game.
 
 ## Crash doctor
 
@@ -336,6 +338,8 @@ With `test/smoke.js`, which installs an instance for real and starts the game un
 - modpack: Fabulously Optimized (`node test/smoke.js modpack fabulously-optimized`)
 
 Every one of them started, loaded its mod loader and got as far as creating the game window. The 1.8.9, 1.12.2 and 26.x runs failed at that last step, because the headless test machine's virtual display cannot give them the display modes or OpenGL context they ask for. The rest rendered. The UI flows were exercised in the real Electron app: create an instance, browse, add a mod with its dependencies, apply the FPS Boost, launch with the live console, then stop.
+
+In 2.6.1, replay clips were tested with a stand-in game in its own process (`electron test/clips/run.js`) while other windows called *Minecraft…* were open: a window that opens late or has its own title, resizing, minimising, a replaced window, a crashed recorder, a folder that can't be written to, the launcher closed while playing, and the game closing right after F8. The same script runs on Windows before every release is published.
 
 In 2.6.0, Nimbus Core was run in real games on Forge 1.6.1, 1.6.2, 1.6.3, 1.6.4, 1.7.2, 1.8 and 1.13.2: the loading screen and joining a server wearing a character. On 1.6.1, 1.6.2, 1.6.4 and 1.13.2 there was also another player wearing one next to one who isn't on Nimbus, the player list, and mining and placing for the daily tasks; on 1.6.4 and 1.13.2 every page of the Nimbus menu, the title screen and Nimbus LAN in a new world. As before, it wasn't tried next to other mods (OptiFine included) on these versions. Forge 1.7.2 crashes on any Java 8 by itself; Nimbus Core works around that, so with it on, 1.7.2 starts.
 

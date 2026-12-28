@@ -58,7 +58,9 @@ class Lan extends EventEmitter {
   }
 
   async bridgeRequest(req, res, token) {
-    const [, t, action] = req.url.split('?')[0].split('/');
+    // each game's address says which game it is: /<token>~<instance>/<action>
+    const [, who = '', action] = req.url.split('?')[0].split('/');
+    const [t, game = null] = who.split('~').map(decodeURIComponent);
     const reply = (data, status = 200) => {
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(data));
@@ -82,10 +84,10 @@ class Lan extends EventEmitter {
       return reply({ ok: true });
     }
     if (action === 'clip' && req.method === 'POST') {
-      // F8 in game: the launcher saves the last seconds it recorded (see main.js, clip recorder)
+      // F8 in game: the launcher saves the last seconds it recorded (see clips.js)
       if (!this.onClip) return reply({ ok: false, error: 'Replay clips need a newer Nimbus Launcher.' });
       try {
-        return reply({ ok: true, ...(await this.onClip()) });
+        return reply({ ok: true, ...(await this.onClip(game)) });
       } catch (err) {
         return reply({ ok: false, error: err.message });
       }

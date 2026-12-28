@@ -31,7 +31,9 @@ const { Cosmetics } = require('./src/core/cosmetics');
 const { services } = require('./src/core/services');
 const { Servers, ping: serverPing, parseAddress } = require('./src/core/servers');
 const serverDir = require('./src/core/serverdir');
-const { Gallery, clipName } = require('./src/core/gallery');
+const { Gallery } = require('./src/core/gallery');
+const { Clips } = require('./src/core/clips');
+const { familyFor } = require('./src/core/builtin');
 
 // a separate data folder (tests, or a second profile) is a separate launcher with its own lock
 if (process.env.NIMBUS_DATA_DIR) app.setPath('userData', path.join(process.env.NIMBUS_DATA_DIR, '.electron'));
@@ -39,6 +41,8 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 }
 app.on('second-instance', () => {
+  // the window was closed while playing: here's a new one
+  if (!win && launcher?.running.size > 0) createWindow();
   if (!win) return;
   if (win.isMinimized()) win.restore();
   win.show();
@@ -300,6 +304,9 @@ function send(channel, payload) {
 async function launchGame(id, { joinServer = null } = {}) {
   const mode = launcher.settings.onLaunch;
   const inst = await launcher.instances.get(id);
+  // "Close launcher": with Nimbus Core in the game only the window closes. Clips (F8), Nimbus LAN and the
+  // in-game gallery need the rest, which ends with the game.
+  const detach = mode === 'close' && !familyFor(inst);
   const splash = launcher.settings.splash !== false ? new LaunchSplash(inst, launcher.settings) : null;
   const onTask = (t) => {
     if (t.instanceId !== id || t.state !== 'running') return;
@@ -309,7 +316,7 @@ async function launchGame(id, { joinServer = null } = {}) {
   launcher.on('task', onTask);
   let result;
   try {
-    result = await launcher.launch(id, { detach: mode === 'close', joinServer });
+    result = await launcher.launch(id, { detach, joinServer });
   } catch (err) {
     splash?.close();
     throw err;
@@ -317,7 +324,7 @@ async function launchGame(id, { joinServer = null } = {}) {
     launcher.off('task', onTask);
   }
   splash?.follow(id, result.detached);
-  if (mode === 'close') setTimeout(() => app.quit(), splash ? 9000 : 1500);
+  if (mode === 'close') setTimeout(() => (detach ? app.quit() : win?.close()), splash ? 9000 : 1500);
   else if (mode === 'hide' && win) win.hide();
   return result;
 }
@@ -404,88 +411,6 @@ async function checkAllUpdates() {
   }
 }
 
-/**
- * Replay clips: while a game runs (and the setting is on), a hidden window records the game's
- * window into a rolling buffer; F8 in game (through the Nimbus Core bridge) saves the last
- * seconds as an MP4 in the clips folder.
- */
-class ClipRecorder {
-  constructor() {
-    this.win = null;
-    this.instance = null;
-    this.state = 'off';
-    this.waiting = new Map();
-    this.seq = 0;
-    ipcMain.on('clip:event', (e, msg) => {
-      if (!this.win || e.sender !== this.win.webContents) return;
-      if (msg.type === 'recording') this.state = 'recording';
-      if (msg.type === 'ended') { this.state = 'looking'; this.find().catch(() => {}); }
-      if (msg.type === 'error' && !msg.id) this.lastError = msg.error;
-      const w = msg.id && this.waiting.get(msg.id);
-      if (w) {
-        this.waiting.delete(msg.id);
-        if (msg.type === 'saved') w.resolve(msg);
-        else w.reject(new Error(msg.error || 'The clip could not be made.'));
-      }
-    });
-  }
-
-  start(inst) {
-    if (!launcher.settings.replayClips || this.win) return;
-    this.instance = inst;
-    this.state = 'looking';
-    this.lastError = null;
-    this.win = new BrowserWindow({
-      show: false, width: 320, height: 240,
-      webPreferences: { preload: path.join(__dirname, 'clip-preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false },
-    });
-    this.win.loadFile(path.join(__dirname, 'src', 'renderer', 'clip.html'));
-    this.win.on('closed', () => { this.win = null; this.state = 'off'; });
-    this.win.webContents.on('console-message', (e) => { this.lastLog = `${e.message || ''}`.slice(0, 300); });
-    this.win.webContents.once('did-finish-load', () => this.find().catch(() => {}));
-  }
-
-  /** The game's window, found by its title ("Minecraft* 1.21.1 - Singleplayer" and the like). */
-  async find() {
-    for (let i = 0; i < 90 && this.win; i++) {
-      const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } }).catch(() => []);
-      const game = sources.find((x) => /^Minecraft\*?\s+\d/.test(x.name)) || sources.find((x) => /^Minecraft\b/.test(x.name) && !/Launcher/.test(x.name));
-      if (game && this.win) {
-        const st = launcher.settings;
-        this.win.webContents.send('clip:cmd', { type: 'start', sourceId: game.id, quality: st.clipQuality || 'normal', seconds: Number(st.clipSeconds) || 30, audio: st.clipAudio !== false });
-        return;
-      }
-      await new Promise((r) => setTimeout(r, 3000));
-    }
-  }
-
-  stop() {
-    for (const w of this.waiting.values()) w.reject(new Error('The game closed.'));
-    this.waiting.clear();
-    if (this.win && !this.win.isDestroyed()) this.win.destroy();
-    this.win = null;
-    this.state = 'off';
-  }
-
-  /** Saves the last seconds. Resolves {seconds, name, file}. */
-  async save() {
-    if (!launcher.settings.replayClips) throw new Error('Turn on Replay clips in the launcher first (Settings → Replay clips), then start the game again.');
-    if (!this.win || this.state !== 'recording') throw new Error(this.lastError ? `Replay clips aren't recording: ${this.lastError}` : 'Replay clips are still starting. Try again in a few seconds.');
-    const id = String(++this.seq);
-    const result = await new Promise((resolve, reject) => {
-      this.waiting.set(id, { resolve, reject });
-      this.win.webContents.send('clip:cmd', { type: 'save', id, seconds: Number(launcher.settings.clipSeconds) || 30 });
-      setTimeout(() => { if (this.waiting.delete(id)) reject(new Error('Saving the clip took too long.')); }, 20_000);
-    });
-    await fsp.mkdir(gallery.clipsDir, { recursive: true });
-    const name = clipName(new Date(), this.instance?.name);
-    const file = path.join(gallery.clipsDir, name);
-    await fsp.writeFile(file, Buffer.from(result.data));
-    if (result.poster) await fsp.writeFile(file.replace(/\.mp4$/, '.jpg'), Buffer.from(result.poster)).catch(() => {});
-    send('clip:saved', { name, seconds: result.seconds, sound: result.sound });
-    return { seconds: result.seconds, name, file };
-  }
-}
 let clips = null;
 
 /** Every IPC call returns {ok, data} or {ok:false, error} so the renderer gets clean messages. */
@@ -577,6 +502,7 @@ function registerIpc() {
   handle('settings:set', async (patch) => {
     const out = await launcher.setSettings(patch);
     if ('showOtherCosmetics' in patch) await syncCosmeticsSetting();
+    if ('replayClips' in patch || 'clipSeconds' in patch || 'clipQuality' in patch || 'clipAudio' in patch) clips.changed();
     if ('discordStatus' in patch || 'discordServer' in patch) discord?.poke(0);
     return out;
   });
@@ -944,8 +870,8 @@ app.whenReady().then(async () => {
   launcher.on('game-state', (e) => {
     send('game:state', e);
     if (e.running || launcher.running.size > 0) return;
-    // the window was closed while playing: nothing left to wait for
-    if (!win) app.quit();
+    // the window was closed while playing: nothing left to wait for but a clip being saved
+    if (!win) clips.idle().then(() => { if (!win && launcher.running.size === 0) app.quit(); });
     else if (!win.isVisible()) {
       win.show();
       win.focus();
@@ -970,7 +896,7 @@ app.whenReady().then(async () => {
   servers = new Servers(launcher);
   setTimeout(() => checkAllUpdates(), 25_000).unref?.();
   setInterval(() => checkAllUpdates(), 6 * 3600_000).unref?.();
-  gallery = new Gallery(launcher, clipsFolder(root));
+  gallery = new Gallery(launcher, clipsFolder(root), path.join(root, 'clips'));
   protocol.handle('nimbus-media', (req) => mediaResponse(req).catch(() => new Response('Error', { status: 500 })));
   cosmetics = new Cosmetics({ launcher, friends });
   cosmetics.on('state', (st) => send('cosmetics:state', st));
@@ -984,16 +910,23 @@ app.whenReady().then(async () => {
     signedAs = now;
   });
   launcher.on('game-state', () => cosmetics.gameState(launcher.running.size > 0));
-  clips = new ClipRecorder();
+  clips = new Clips({
+    launcher,
+    electron: { BrowserWindow, desktopCapturer, ipcMain },
+    dir: gallery.clipsDir,
+    spareDir: path.join(root, 'clips'),
+    onSaved: ({ name, seconds, sound }) => send('clip:saved', { name, seconds, sound }),
+  });
   if (process.env.NIMBUS_DATA_DIR) global.nimbusClips = clips; // tests look in here
-  lan.onClip = () => clips.save();
+  lan.onClip = (id) => clips.save(id);
   launcher.on('game-state', (e) => {
     if (e.running) {
-      const r = launcher.running.get(e.instanceId);
-      clips.start(r?.instance || { name: null });
-    } else if (launcher.running.size === 0) clips.stop();
+      const { child, instance } = launcher.running.get(e.instanceId) || {};
+      // F8 is Nimbus Core's key: a game without it has nothing to save clips with
+      if (child && familyFor(instance)) clips.start({ id: e.instanceId, pid: child.pid, name: instance.name, mc: instance.mcVersion });
+    } else clips.stop(e.instanceId);
   });
-  handle('clips:state', () => ({ state: clips.state, error: clips.lastError || null }));
+  handle('clips:state', () => clips.state());
   friends.apiBase().then((b) => { launcher.apiBase = b; }).catch(() => {});
   launcher.lookupApiBase = () => friends.apiBase();
   // a banned launcher can't start games (the page shows why); a game already open isn't killed,
@@ -1033,6 +966,11 @@ async function syncCosmeticsSetting() {
 // clear the Discord status on the way out, so it doesn't linger until Discord notices
 let discordCleared = false;
 app.on('before-quit', (e) => {
+  if (clips?.busy()) {
+    e.preventDefault();
+    clips.idle().then(() => app.quit());
+    return;
+  }
   if (discordCleared || !discord?.ipc) return;
   e.preventDefault();
   discordCleared = true;

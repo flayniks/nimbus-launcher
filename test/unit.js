@@ -1766,3 +1766,39 @@ test('the game gets the launcher\'s colours and knows its landscapes', async () 
   const { SCENES } = await import('../src/renderer/js/scenes.js');
   for (const [id] of SCENES) assert.ok(fs.existsSync(path.join(__dirname, `../mod/common/src/main/resources/assets/nimbus/textures/gui/scene_${id}.png`)), id);
 });
+
+test('clips: only the game\'s own window will do, whatever other windows are called', () => {
+  const { pickWindow, gameTitle, windowNumber } = require('../src/core/gamewindow');
+  const tab = { id: 'window:11:0', name: 'Minecraft launcher mod - Claude - Google Chrome' };
+  const tab2 = { id: 'window:12:0', name: 'Minecraft 1.21.1 mods - Claude' };
+  const game = { id: 'window:7340041:0', name: 'Minecraft* 1.21.1 - Singleplayer' };
+  const pack = { id: 'window:99:0', name: 'All the Mods 10' };
+  assert.equal(windowNumber(game.id), 7340041);
+  // by process: any title, and nothing else while the game has no window yet
+  assert.equal(pickWindow([tab, tab2, game, pack], { numbers: [99] }), pack);
+  assert.equal(pickWindow([tab, tab2], { numbers: [] }), null);
+  assert.equal(pickWindow([tab, tab2, game], { numbers: [5] }), null);
+  // by title, where there's no asking: a real one, of a window that wasn't there before
+  assert.equal(pickWindow([tab, tab2, game], { numbers: null, mc: '1.21.1' }), game);
+  assert.equal(pickWindow([tab, tab2, game], { numbers: null, before: new Set([game.id]) }), null);
+  assert.equal(pickWindow([tab, tab2, game], { numbers: null, mc: '1.20.1' }), null);
+  for (const t of ['Minecraft 1.8.9', 'Minecraft* 26.3', 'Minecraft 1.20.1 - Multiplayer (3rd-party Server)', 'Minecraft Forge* 1.20.1', 'Minecraft NeoForge* 1.21.1 - Singleplayer']) assert.ok(gameTitle(t), t);
+  for (const t of ['Minecraft', 'Minecraft Launcher', 'Minecraft 1.21 - YouTube', 'Minecraft 1.21 Wiki – Mozilla Firefox', 'My Minecraft 1.21', 'Minecraft 1.21.1 - Discord']) assert.ok(!gameTitle(t), t);
+});
+
+test('gallery: clips saved in the spare folder show too', async () => {
+  const { Gallery, parseClipName } = require('../src/core/gallery');
+  const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'nimbus-gallery-'));
+  const [a, b] = ['videos', 'clips'].map((d) => path.join(root, d));
+  for (const d of [a, b]) await fs.promises.mkdir(d);
+  const g = new Gallery({ paths: { gameDir: (id) => path.join(root, 'i', id), instances: path.join(root, 'i') }, instances: { list: async () => [] } }, a, b);
+  await fs.promises.writeFile(path.join(a, 'Nimbus clip 2026-12-28 18-04-11 (Survival).mp4'), 'x');
+  await fs.promises.writeFile(path.join(b, 'Nimbus clip 2026-12-28 18-04-11 (Survival) 2.mp4'), 'y');
+  const clips = await g.clips();
+  assert.deepEqual(clips.map((c) => path.dirname(c.path)).sort(), [b, a].sort());
+  assert.ok(clips.every((c) => c.instance === 'Survival' && g.owns(c.path)));
+  assert.equal(g.resolve('clip', [encodeURIComponent('Nimbus clip 2026-12-28 18-04-11 (Survival) 2.mp4')]), path.join(b, 'Nimbus clip 2026-12-28 18-04-11 (Survival) 2.mp4'));
+  assert.ok(!g.owns(path.join(root, 'other', 'x.mp4')));
+  assert.equal(parseClipName('Nimbus clip 2026-12-28 18-04-11 (Survival) 2.mp4').label, '2026-12-28 18:04:11');
+  await fs.promises.rm(root, { recursive: true });
+});

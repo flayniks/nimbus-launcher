@@ -48,7 +48,7 @@ const DEFAULT_SETTINGS = {
   sidebarLabels: true,
   showCounter: true,
   showOtherCosmetics: true, // other Nimbus players' hats, pets, wings and auras in game
-  replayClips: false, // record the game window so F8 can save the last seconds
+  replayClips: true, // record the game window so F8 can save the last seconds
   clipSeconds: 30,
   clipQuality: 'normal',
   clipAudio: true,
@@ -382,7 +382,7 @@ class Launcher extends EventEmitter {
       if (accent) extraJvm.push(`-Dnimbus.accent=${accent}`);
       if (/^[a-z]+$/.test(st.homeScene || '') && st.homeScene !== 'auto') extraJvm.push(`-Dnimbus.scene=${st.homeScene}`);
       // Nimbus LAN: Nimbus Core talks to the launcher through this local address
-      if (this.bridgeUrl) extraJvm.push(`-Dnimbus.bridge=${this.bridgeUrl}`, `-Dnimbus.mc=${inst.mcVersion}`, `-Dnimbus.loader=${inst.loader}`);
+      if (this.bridgeUrl) extraJvm.push(`-Dnimbus.bridge=${this.bridgeUrl}~${encodeURIComponent(id)}`, `-Dnimbus.mc=${inst.mcVersion}`, `-Dnimbus.loader=${inst.loader}`);
       // cosmetics: yours from this file, everyone else's from the friends service
       extraJvm.push(`-Dnimbus.cosmetics=${this.paths.cosmetics}`);
       // Nimbus coins: the game counts what you do into one file and reads today's tasks from another
